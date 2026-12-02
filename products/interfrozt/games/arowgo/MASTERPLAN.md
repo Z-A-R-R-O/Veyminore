@@ -4,6 +4,10 @@ Date: 2 December 2026. Status: proposed execution plan, grounded in checkout `5d
 
 [Current implementation](docs/CURRENT-GAME-STATE.md) · [Gap register](docs/GAME-EXPERIENCE-GAPS.md) · [Backlog](docs/execution-backlog.md)
 
+## Execution status — 2 December 2026
+
+Daily date/local reward recovery and server account daily claims are implemented and tested in development (`a901921`). Account launch-path audit is complete; **production remains blocked**. See [account launch audit](docs/ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) for 14 blocker groups and acceptance gates. Next work: repair durable session bootstrap, authenticated-session continuity and persistence/restart behavior, then correct daily entitlements in guest-to-wallet migration. Baseline table below retains the original planning snapshot. No production capability has been enabled.
+
 ## 1. The game we want
 
 **A beautiful, mobile-first arrow puzzle game in which players understand the rules quickly, discover satisfying plans, and trust that their progress is safe.**

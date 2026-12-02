@@ -1,3 +1,5 @@
+> 2 December 2026: **Production account enablement is blocked.** [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) records reproduced durable-session and migration defects, deployment gaps and required acceptance. Older live-status, automation, topology and capacity claims below are not newly verified.
+
 # Production deployment guide: live Vercel and service boundaries
 
 Current contract and deployment guide. Reconciled 20 November 2026. [Current state](CURRENT-GAME-STATE.md) · [Account services](ACCOUNT-SERVICES.md) · [Cloud-save recovery](CLOUD-SAVE-RECOVERY.md) · [Open gaps](GAME-EXPERIENCE-GAPS.md).

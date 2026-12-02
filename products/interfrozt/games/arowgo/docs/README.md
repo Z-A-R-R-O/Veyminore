@@ -4,6 +4,8 @@ Reconciled 27 November 2026. Start with the current summaries; dated rollout not
 
 ## Current entry points
 
+- [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md): production NO-GO, 14 blocker groups, isolated reproductions and ordered fixes (2 December 2026).
+
 - [Product and launch master plan](../MASTERPLAN.md): intended experience, phased execution, acceptance gates and unresolved product decisions (2 December 2026).
 
 - [Game state](CURRENT-GAME-STATE.md): 220 levels, behavior, accounts and limitations.

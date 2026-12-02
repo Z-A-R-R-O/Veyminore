@@ -1,3 +1,5 @@
+> 2 December 2026: **Production account enablement is blocked.** [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) records reproduced durable-session and migration defects, deployment gaps and required acceptance. Older live-status, automation, topology and capacity claims below are not newly verified.
+
 # Production account and ledger infrastructure specification
 
 Production architecture, durable sessions, rate limiting, and disaster recovery runbooks. Reconciled 20 November 2026. [Production deployment](DEPLOYMENT-PRODUCTION.md) · [Account services](ACCOUNT-SERVICES.md) · [Server economy](SERVER-ECONOMY.md) · [Cloud recovery guide](CLOUD-SAVE-RECOVERY.md).

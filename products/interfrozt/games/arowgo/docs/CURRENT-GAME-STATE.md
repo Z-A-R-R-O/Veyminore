@@ -37,6 +37,8 @@ Guest daily puzzles use the local calendar, with an active puzzle pinned to its 
 
 ## Accounts, storage and currency
 
+**Production accounts are not accepted for launch.** [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) reproduces durable-session bootstrap/login failures and missing daily coins in migration review. Existing component tests passing does not certify this composed flow.
+
 There are distinct modes; do not mix their authority or restore behavior:
 
 | Mode | Authority and limits |
@@ -55,7 +57,7 @@ The account server supports both localhost development and containerized product
 
 Node >=24, TypeScript, React, Vite, Phaser, Vitest, Playwright and Capacitor Android. Domain rules are separate from UI and persistence. Developer tools provide isolated level selection through 220 and downloadable screenshot bug reports; reports require manual sending.
 
-Latest verification: 940 tests across 71 files, typecheck and production build passed. Eight Foundry levels completed on both Desktop Chrome and emulated Pixel 7; four-page map and prior-save checks pass at 320px, 390px and desktop widths. Short-phone switch lesson and reduced-motion checks also pass. See the [Foundry audit](ECLIPSE-FOUNDRY-AUDIT.md) for the targeted gameplay scope and remaining limits. Full browser-suite, physical-device, production deployment and human difficulty acceptance are not asserted.
+Latest full development regression at `a901921`: 973 tests across 77 files, typecheck/build and six emulated-phone daily checks passed. The subsequent account audit freshly passed 106 component tests and separately reproduced launch blockers. Historical Foundry verification: 940 tests across 71 files, typecheck and production build passed. Eight Foundry levels completed on both Desktop Chrome and emulated Pixel 7; four-page map and prior-save checks pass at 320px, 390px and desktop widths. Short-phone switch lesson and reduced-motion checks also pass. See the [Foundry audit](ECLIPSE-FOUNDRY-AUDIT.md) for the targeted gameplay scope and remaining limits. Full browser-suite, physical-device, production deployment and human difficulty acceptance are not asserted.
 
 ## Development tools
 

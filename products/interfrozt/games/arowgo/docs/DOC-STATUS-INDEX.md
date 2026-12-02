@@ -4,6 +4,8 @@ Reconciled 20 November 2026. Every Markdown file under docs is listed. [Current 
 
 | Document | Status |
 | --- | --- |
+| [ACCOUNT-LAUNCH-AUDIT-2026-12-02.md](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) | Current production account blockers; isolated audit, not launch acceptance |
+| [assets/eclipse-foundry.md](assets/eclipse-foundry.md) | Asset provenance; not rights clearance |
 | [DAILY-CHALLENGE.md](DAILY-CHALLENGE.md) | Current daily date/reward contract; 2 December 2026 |
 | [ACCOUNT-BACKEND-DEV.md](ACCOUNT-BACKEND-DEV.md) | Historical design, rollout or verification; use current-state guide |
 | [ACCOUNT-CONTINUITY-AND-CONFLICTS.md](ACCOUNT-CONTINUITY-AND-CONFLICTS.md) | Current guide / contract |

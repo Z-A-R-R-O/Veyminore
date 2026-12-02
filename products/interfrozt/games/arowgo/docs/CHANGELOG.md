@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## Account launch audit — 2 December 2026
+
+Recorded 14 production blocker groups with source evidence, five isolated runtime observations and a daily-migration fixture. Fresh account/cloud/economy suites: 106 tests passed; missing integration coverage still exposed durable login failures and omitted daily coins. Production settings and player data unchanged. See [audit and fix order](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md).
+
 ## Account daily rewards — 2 December 2026
 
 Added server-issued UTC daily boards, proof verification, atomic account/date reward claims, retained receipts and reconnect recovery. Reviewed daily history is marked paid without changing imported balances. Verified concurrency and rollback with isolated SQLite connections; no live wallet migration or production enablement. See [daily contract](DAILY-CHALLENGE.md).
