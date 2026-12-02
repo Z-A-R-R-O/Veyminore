@@ -37,7 +37,7 @@ Guest daily puzzles use the local calendar, with an active puzzle pinned to its 
 
 ## Accounts, storage and currency
 
-**Production accounts are not accepted for launch.** [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) reproduces durable-session bootstrap/login failures and missing daily coins in migration review. Existing component tests passing does not certify this composed flow.
+**Production accounts are not accepted for launch.** [Account launch audit](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) records the original durable-session failures (now repaired with integration coverage) and still-open missing daily coins in migration review. Existing component tests passing does not certify this composed flow.
 
 There are distinct modes; do not mix their authority or restore behavior:
 

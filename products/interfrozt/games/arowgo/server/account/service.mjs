@@ -112,9 +112,10 @@ export function createAccountService({
   function prune() {
     for (const [id, s] of sessions) if (s.expires <= now()) sessions.delete(id);
   }
-  function create() {
+  function create(initial = {}, previousId) {
     prune();
-    if (sessions.size >= 500) throw new AuthError(429, "rate-limited");
+    if (!previousId && sessions.size >= 500)
+      throw new AuthError(429, "rate-limited");
     const id = token();
     const s = {
       csrf: token(),
@@ -125,9 +126,14 @@ export function createAccountService({
       busy: false,
       cloudBusy: false,
       attempts: [],
+      ...initial,
     };
-    sessions.set(id, s);
-    return { id, s };
+    if (previousId && sessions.rotate) sessions.rotate(previousId, id, s);
+    else {
+      sessions.set(id, s);
+      if (previousId) sessions.delete(previousId);
+    }
+    return { id, s: sessions.get(id) };
   }
   function get(id) {
     prune();
@@ -341,15 +347,18 @@ export function createAccountService({
         // Do not silently replace an authenticated player's account.
         if (s.account && s.account.id !== identity.id)
           throw new AuthError(409, "identity-conflict");
-        sessions.delete(id);
-        const next = create();
-        next.s.account = {
-          id: identity.id,
-          kind: "linked",
-          providers: ["google"],
-          revision: 0,
-        };
-        next.s.ticket = identity.ticket;
+        const next = create(
+          {
+            account: {
+              id: identity.id,
+              kind: "linked",
+              providers: ["google"],
+              revision: 0,
+            },
+            ticket: identity.ticket,
+          },
+          id,
+        );
         return { id: next.id, data: view(next.s) };
       } finally {
         s.busy = false;
@@ -359,8 +368,7 @@ export function createAccountService({
       const s = get(id);
       csrf(s, csrfToken);
       if (s.cloudBusy) throw new AuthError(409, "operation-pending");
-      sessions.delete(id);
-      const next = create();
+      const next = create({}, id);
       return { id: next.id, data: view(next.s) };
     },
     isEconomyEnabled() {

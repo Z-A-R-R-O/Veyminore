@@ -4,6 +4,12 @@ Date: 2 December 2026. Source baseline: `a901921`, branch `codex/arowgo-responsi
 
 This is a source audit with isolated reproductions, not a live deployment or provider acceptance test. No production flags, environment secrets, player saves, real account balances or deployed services were changed. The live Vercel deployment was not inspected; older deployment claims are historical, not newly verified.
 
+## Durable-session follow-up — 2 December 2026
+
+A01/A02/A04/A05 are now repaired and covered by isolated development integration tests. Missing cookies bootstrap safely; login/logout rotate complete identity and revocation atomically; session polling preserves object identity; failed writes roll back and throw; revoked proxies cannot recreate sessions. Process-local busy locks and unfinished nonce flows are discarded on store reopen. Authenticated identity, provider ticket, expiry and attempt limits remain persisted. This store supports one service process, not shared multi-process session caches.
+
+Fresh verification: 112 tests across 13 account/cloud/economy/session files passed, including six new durable integration tests. HTTP tests cover login, wallet read, database close/reopen, CSRF and logout with unchanged synthetic wallet state. Injection tests cover failed mutation/rotation and concurrent polling. TypeScript/build passed. No live provider, production enablement or physical crash acceptance is claimed. The observations below preserve the original audit baseline; A03 and all other unrelated blockers remain open. **Next: daily migration entitlements and backup coverage (A03/A09).**
+
 ## Actual supported paths
 
 | Path | Current implementation | Launch gap |

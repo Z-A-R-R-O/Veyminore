@@ -1,175 +1,156 @@
 import { DatabaseSync } from "node:sqlite";
 
-/**
- * Durable SQLite-backed session store for AROWGO account service.
- * Implements a Map-compatible interface so it can be seamlessly passed into createAccountService.
- * Sessions are automatically wrapped in a Proxy so any mutation (s.account, s.ticket, s.busy, etc.)
- * is immediately persisted to the underlying SQLite database in WAL mode.
- */
-export function openSessionStore(
-  dbOrPath,
-  { now = Date.now } = {},
-) {
+/** Single-process durable sessions. Request locks and nonce flows are not resumed after restart. */
+export function openSessionStore(dbOrPath, { now = Date.now } = {}) {
   const isOwner = typeof dbOrPath === "string" || dbOrPath instanceof URL;
   const db = isOwner ? new DatabaseSync(dbOrPath) : dbOrPath;
-
-  db.exec(`
-    PRAGMA journal_mode=WAL;
-    PRAGMA busy_timeout=3000;
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      csrf TEXT NOT NULL,
-      expires INTEGER NOT NULL,
-      data TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires);
-  `);
-
-  const selectStmt = db.prepare("SELECT csrf, expires, data FROM sessions WHERE id = ?");
-  const deleteStmt = db.prepare("DELETE FROM sessions WHERE id = ?");
-  const pruneStmt = db.prepare("DELETE FROM sessions WHERE expires <= ?");
-  const countStmt = db.prepare("SELECT COUNT(*) as count FROM sessions WHERE expires > ?");
-  const allStmt = db.prepare("SELECT id, csrf, expires, data FROM sessions WHERE expires > ?");
-
-  function persist(id, s) {
-    const { csrf, expires, ...rest } = s;
-    db.prepare(`
-      INSERT INTO sessions (id, csrf, expires, data)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        csrf = excluded.csrf,
-        expires = excluded.expires,
-        data = excluded.data
-    `).run(id, csrf, expires, JSON.stringify(rest));
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,csrf TEXT NOT NULL,expires INTEGER NOT NULL,data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires);`);
+  const cache = new Map();
+  const validId = (id) =>
+    typeof id === "string" && id.length > 0 && id.length <= 256;
+  const select = db.prepare(
+    "SELECT csrf,expires,data FROM sessions WHERE id=?",
+  );
+  const remove = db.prepare("DELETE FROM sessions WHERE id=?");
+  function values(s) {
+    const { csrf, expires, busy: _busy, cloudBusy: _cloudBusy, ...rest } = s;
+    return [csrf, expires, JSON.stringify(rest)];
   }
-
-  function wrap(id, rawSession) {
-    function makeProxy(target) {
-      return new Proxy(target, {
-        get(t, prop) {
-          const val = t[prop];
-          if (val && typeof val === "object") {
-            return makeProxy(val);
-          }
-          return val;
+  function insert(id, s) {
+    db.prepare(
+      "INSERT INTO sessions VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET csrf=excluded.csrf,expires=excluded.expires,data=excluded.data",
+    ).run(id, ...values(s));
+  }
+  function wrap(id, raw) {
+    const proxies = new WeakMap();
+    function proxy(target) {
+      if (proxies.has(target)) return proxies.get(target);
+      const result = new Proxy(target, {
+        get(t, p) {
+          const v = t[p];
+          return v && typeof v === "object" ? proxy(v) : v;
         },
-        set(t, prop, value) {
-          t[prop] = value;
+        set(t, p, v) {
+          // These locks protect awaits in this process only; never resurrect them after a crash.
+          if (t === raw && (p === "busy" || p === "cloudBusy")) {
+            t[p] = v;
+            return true;
+          }
+          const descriptor = Object.getOwnPropertyDescriptor(t, p),
+            length = Array.isArray(t) ? t.length : undefined;
+          t[p] = v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
           try {
-            persist(id, rawSession);
-          } catch {
-            // Keep in-memory mutation even if DB write encounters transient lock
+            const result = db
+              .prepare("UPDATE sessions SET csrf=?,expires=?,data=? WHERE id=?")
+              .run(...values(raw), id);
+            if (result.changes !== 1) throw Error("session-revoked");
+          } catch (error) {
+            if (descriptor) Object.defineProperty(t, p, descriptor);
+            else Reflect.deleteProperty(t, p);
+            if (length !== undefined) t.length = length;
+            throw error;
           }
           return true;
         },
+        deleteProperty() {
+          throw Error("Use explicit session assignments");
+        },
       });
+      proxies.set(target, result);
+      return result;
     }
-    return makeProxy(rawSession);
+    return proxy(raw);
   }
-
-  // Active proxy cache in memory for reference equality within process
-  const cache = new Map();
-
-  return {
+  const store = {
     get(id) {
-      this.prune();
-      if (cache.has(id)) {
-        const cached = cache.get(id);
-        if (cached.expires > now()) return cached;
-        cache.delete(id);
-      }
-      const row = selectStmt.get(id);
+      if (!validId(id)) return undefined;
+      store.prune();
+      if (cache.has(id)) return cache.get(id);
+      const row = select.get(id);
       if (!row) return undefined;
-      if (row.expires <= now()) {
-        deleteStmt.run(id);
-        return undefined;
-      }
-      let rest = {};
+      let rest;
       try {
         rest = JSON.parse(row.data);
+        if (!rest || typeof rest !== "object") throw Error();
       } catch {
-        rest = {};
+        remove.run(id);
+        return undefined;
       }
       const raw = {
         csrf: row.csrf,
         expires: row.expires,
         account: rest.account ?? null,
         ticket: rest.ticket ?? null,
-        flow: rest.flow ?? null,
-        busy: rest.busy ?? false,
-        cloudBusy: rest.cloudBusy ?? false,
+        flow: null,
+        busy: false,
+        cloudBusy: false,
         attempts: Array.isArray(rest.attempts) ? rest.attempts : [],
       };
-      const proxy = wrap(id, raw);
-      cache.set(id, proxy);
-      return proxy;
+      const session = wrap(id, raw);
+      cache.set(id, session);
+      return session;
     },
-
     set(id, s) {
-      persist(id, s);
-      const proxy = wrap(id, { ...s });
-      cache.set(id, proxy);
-      return this;
+      if (!validId(id)) throw Error("invalid-session-id");
+      const raw = JSON.parse(JSON.stringify(s));
+      insert(id, raw);
+      cache.set(id, wrap(id, raw));
+      return store;
     },
-
+    /** Login/logout rotation commits the complete successor and revocation together. */
+    rotate(oldId, id, s) {
+      if (!validId(oldId) || !validId(id) || oldId === id)
+        throw Error("invalid-session-id");
+      const raw = JSON.parse(JSON.stringify(s));
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (!select.get(oldId)) throw Error("session-revoked");
+        insert(id, raw);
+        remove.run(oldId);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      cache.delete(oldId);
+      cache.set(id, wrap(id, raw));
+      return store;
+    },
     delete(id) {
+      if (!validId(id)) return false;
+      const result = remove.run(id);
       cache.delete(id);
-      const res = deleteStmt.run(id);
-      return res.changes > 0;
+      return result.changes > 0;
     },
-
     has(id) {
-      return this.get(id) !== undefined;
+      return store.get(id) !== undefined;
     },
-
     clear() {
+      db.exec("DELETE FROM sessions");
       cache.clear();
-      db.prepare("DELETE FROM sessions").run();
     },
-
     prune() {
       const current = now();
-      pruneStmt.run(current);
-      for (const [id, s] of cache) {
-        if (s.expires <= current) cache.delete(id);
-      }
+      db.prepare("DELETE FROM sessions WHERE expires<=?").run(current);
+      for (const [id, s] of cache) if (s.expires <= current) cache.delete(id);
     },
-
     get size() {
-      this.prune();
-      const row = countStmt.get(now());
-      return row?.count ?? 0;
+      store.prune();
+      return db.prepare("SELECT COUNT(*) AS count FROM sessions").get().count;
     },
-
     *[Symbol.iterator]() {
-      this.prune();
-      const rows = allStmt.all(now());
-      for (const row of rows) {
-        let rest = {};
-        try {
-          rest = JSON.parse(row.data);
-        } catch {}
-        const raw = {
-          csrf: row.csrf,
-          expires: row.expires,
-          account: rest.account ?? null,
-          ticket: rest.ticket ?? null,
-          flow: rest.flow ?? null,
-          busy: rest.busy ?? false,
-          cloudBusy: rest.cloudBusy ?? false,
-          attempts: Array.isArray(rest.attempts) ? rest.attempts : [],
-        };
-        const proxy = wrap(row.id, raw);
-        cache.set(row.id, proxy);
-        yield [row.id, proxy];
+      store.prune();
+      for (const { id } of db.prepare("SELECT id FROM sessions").all()) {
+        const session = store.get(id);
+        if (session) yield [id, session];
       }
     },
-
     close() {
       cache.clear();
-      if (isOwner) {
-        db.close();
-      }
+      if (isOwner) db.close();
     },
   };
+  return store;
 }

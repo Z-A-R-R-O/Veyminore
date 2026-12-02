@@ -31,3 +31,9 @@ Legacy import requires review, exported recovery data and an exact snapshot matc
 ## Production infrastructure
 
 The account service supports both localhost development and containerized production modes (`AROWGO_PRODUCTION_SERVER=1`). Production features include durable SQLite session storage (`sessions.sqlite`), sliding-window IP rate limiting (`rate-limiter.mjs`), automated point-in-time database backups (`VACUUM INTO`), cryptographic manifests, ledger balance invariant verification, and container health probes (`/api/arowgo/v1/health`). See [production infrastructure guide](PRODUCTION-ACCOUNT-INFRASTRUCTURE.md) and [production deployment guide](DEPLOYMENT-PRODUCTION.md).
+
+## Durable session recovery — 2 December 2026
+
+The SQLite adapter safely handles absent cookies, preserves stable references during async operations, and atomically rotates login/logout sessions with the complete identity and provider ticket. Persistent mutation failures throw and restore the prior in-memory value; deleted sessions cannot be resurrected by old references. Busy locks are process-local; reopening a store clears unfinished nonce flows and request locks, while preserving authenticated identity and expiry. An interrupted sign-in requires a fresh flow; cloud writes reconcile through existing operation/revision rules, not by replaying a stale lock. Single-process deployment only; no shared multi-worker session-cache guarantee.
+
+112 targeted tests passed, including six service/store/HTTP integration tests with isolated databases. Existing player wallets were not used. Production remains disabled; migration, hosting, rate limiting and disaster recovery gates in the audit remain open.

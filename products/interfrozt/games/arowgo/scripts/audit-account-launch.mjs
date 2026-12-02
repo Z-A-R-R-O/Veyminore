@@ -31,7 +31,7 @@ console.log(
   JSON.stringify({
     probe: "session-write-failure",
     threw,
-    memoryAccount: a.get("audit").account?.id,
+    memoryAccount: a.get("audit").account?.id ?? null,
     persistedAccount: disk.account,
   }),
 );
@@ -92,7 +92,14 @@ const service = createAccountService({
   provider: { login: async () => ({ id: "ABC", ticket: "synthetic" }) },
 });
 try {
-  service.bootstrap();
+  const fresh = service.bootstrap();
+  console.log(
+    JSON.stringify({
+      probe: "durable-new-browser",
+      error: null,
+      account: fresh.data.account,
+    }),
+  );
 } catch (e) {
   console.log(JSON.stringify({ probe: "durable-new-browser", error: e.code }));
 }

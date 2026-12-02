@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## Durable identity recovery — 2 December 2026
+
+Fixed absent-cookie bootstrap, stable session references, atomic login/logout rotation, failed-write rollback and restart lock recovery. Added six durable service/HTTP regression tests; all 112 targeted account/cloud/wallet/session tests and build passed. Production remains disabled; daily migration entitlement repair is next. See [audit follow-up](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md).
+
 ## Account launch audit — 2 December 2026
 
 Recorded 14 production blocker groups with source evidence, five isolated runtime observations and a daily-migration fixture. Fresh account/cloud/economy suites: 106 tests passed; missing integration coverage still exposed durable login failures and omitted daily coins. Production settings and player data unchanged. See [audit and fix order](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md).
