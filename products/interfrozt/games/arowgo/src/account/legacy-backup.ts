@@ -21,6 +21,7 @@ export class LegacyBackupError extends Error {
 
 function allowed(key: string): boolean {
   return (
+    /^arowgo\.daily\.(v1|\d{4}-\d{2}-\d{2}\.v1(\.backup)?)$/.test(key) ||
     /^(arowgo\.profile\.v1|arowgo\.slice\.v1|arowgo\.level\.[a-z0-9-]+\.v1|arowgo\.lesson\.keys\.v1)(\.(backup|content-\d+))?$/.test(
       key,
     ) ||

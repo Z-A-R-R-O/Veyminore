@@ -1,3 +1,4 @@
+import { migrationDailyCoins } from "../storage/daily-migration";
 import { validateBackup } from "./cloud-local";
 import type { LegacyBackup } from "./legacy-backup";
 import { guest, readProfile } from "../storage/profile";
@@ -40,7 +41,8 @@ export async function migrationPacket(
     )
       throw Error("Profile needs recovery before migration.");
   }
-  let earned = 0;
+  // Gems are already a net stored balance; never add historical daily gems again.
+  let earned = migrationDailyCoins(backup.entries);
   const cleared: string[] = [];
   for (const entry of backup.entries) {
     if (

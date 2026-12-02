@@ -1,3 +1,4 @@
+import { migrationDailyDates } from "../../src/storage/daily-migration.ts";
 import { getDailyLevel } from "../../src/storage/daily.ts";
 import {
   defaultDailyProgress,
@@ -55,7 +56,12 @@ export function openWalletLedger(
   } catch {}
   const query = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
-  function seedReviewed(account, backup, replacing = false) {
+  function seedReviewed(
+    account,
+    backup,
+    replacing = false,
+    reviewedDailyDates,
+  ) {
     const entries = backup.entries ?? [];
     for (const { level } of db
       .prepare("SELECT level FROM clears WHERE account=?")
@@ -97,7 +103,18 @@ export function openWalletLedger(
     {
       // Reviewed imported balances already include these local daily entitlements.
       // Mark them consumed; never mint them again in the account wallet.
-      const importedDates = profile?.dailyProgress?.completedDates;
+      let legacyDaily;
+      try {
+        legacyDaily = JSON.parse(
+          entries.find((e) => e.key === "arowgo.daily.v1")?.raw ?? "null",
+        );
+      } catch {
+        /* Existing archives remain unchanged. */
+      }
+      const importedDates =
+        reviewedDailyDates ??
+        profile?.dailyProgress?.completedDates ??
+        legacyDaily?.completedDates;
       if (Array.isArray(importedDates)) {
         for (const date of new Set(importedDates.filter(isDailyDate))) {
           if (!query("SELECT 1 FROM daily_challenges WHERE day=?", date))
@@ -693,6 +710,7 @@ export function openWalletLedger(
         { type: "legacy-import", manifest, backup },
         () => {
           const clean = validateSnapshot(backup);
+          const reviewedDailyDates = migrationDailyDates(clean.entries);
           if (
             !manifest ||
             manifest.accountId !== account ||
@@ -749,7 +767,7 @@ export function openWalletLedger(
             );
           for (const skin of new Set(manifest.owned))
             run("INSERT OR IGNORE INTO inventory VALUES(?,?)", account, skin);
-          seedReviewed(account, clean, true);
+          seedReviewed(account, clean, true, reviewedDailyDates);
           for (const [kind, claimed] of [
             ["gem-gift", manifest.gemGiftClaimed],
             ["welcome-chest", manifest.welcomeClaimed],

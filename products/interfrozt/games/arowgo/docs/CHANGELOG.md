@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## Daily migration balances — 2 December 2026
+
+Fixed daily coin entitlement in new migration reviews while preserving net spending and current gems. Added legacy daily history/board/backup capture and strict duplicate/conflict checks; server import consumes paid dates atomically. 133 targeted tests, desktop/mobile review-download checks and build passed. Existing wallets are not automatically adjusted; production remains disabled. [Contract](DAILY-CHALLENGE.md).
+
 ## Durable identity recovery — 2 December 2026
 
 Fixed absent-cookie bootstrap, stable session references, atomic login/logout rotation, failed-write rollback and restart lock recovery. Added six durable service/HTTP regression tests; all 112 targeted account/cloud/wallet/session tests and build passed. Production remains disabled; daily migration entitlement repair is next. See [audit follow-up](ACCOUNT-LAUNCH-AUDIT-2026-12-02.md).

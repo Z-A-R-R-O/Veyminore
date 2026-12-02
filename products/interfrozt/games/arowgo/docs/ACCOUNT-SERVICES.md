@@ -37,3 +37,7 @@ The account service supports both localhost development and containerized produc
 The SQLite adapter safely handles absent cookies, preserves stable references during async operations, and atomically rotates login/logout sessions with the complete identity and provider ticket. Persistent mutation failures throw and restore the prior in-memory value; deleted sessions cannot be resurrected by old references. Busy locks are process-local; reopening a store clears unfinished nonce flows and request locks, while preserving authenticated identity and expiry. An interrupted sign-in requires a fresh flow; cloud writes reconcile through existing operation/revision rules, not by replaying a stale lock. Single-process deployment only; no shared multi-worker session-cache guarantee.
 
 112 targeted tests passed, including six service/store/HTTP integration tests with isolated databases. Existing player wallets were not used. Production remains disabled; migration, hosting, rate limiting and disaster recovery gates in the audit remain open.
+
+## Daily migration preservation — 2 December 2026
+
+New reviewed imports include campaign plus unique paid daily coin entitlement minus recorded net spending, preserve the current gem balance and raw daily recovery keys, and consume imported daily dates once on the server. Invalid/conflicting histories or pending completed daily rewards block review. Existing wallets are never silently recalculated. See [daily accounting and verification](DAILY-CHALLENGE.md). Production remains gated.

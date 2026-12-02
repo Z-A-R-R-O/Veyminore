@@ -6,7 +6,7 @@ Date: 2 December 2026. Status: proposed execution plan, grounded in checkout `5d
 
 ## Execution status — 2 December 2026
 
-Daily date/local reward recovery and server account daily claims are implemented and tested in development (`a901921`). Account launch-path audit is complete; **production remains blocked**. See [account launch audit](docs/ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) for 14 blocker groups and acceptance gates. Durable session bootstrap, authenticated continuity and persistence/restart behavior are now repaired with 112 targeted tests passing. Next work: correct daily entitlements and backup coverage in guest-to-wallet migration (A03/A09). Baseline table below retains the original planning snapshot. No production capability has been enabled.
+Daily date/local reward recovery and server account daily claims are implemented and tested in development (`a901921`). Account launch-path audit is complete; **production remains blocked**. See [account launch audit](docs/ACCOUNT-LAUNCH-AUDIT-2026-12-02.md) for 14 blocker groups and acceptance gates. Durable session bootstrap, authenticated continuity and persistence/restart behavior are now repaired with 112 targeted tests passing. Daily entitlement/spending accounting and daily backup coverage are now repaired for new reviewed imports (133 targeted tests; desktop/mobile review checks). Existing wallet shortfalls are not auto-adjusted. Next work: the supported launch account/onboarding contract (A07), while deployment, abuse protection, full-capacity provider tests and recovery gates remain open. Baseline table below retains the original planning snapshot. No production capability has been enabled.
 
 ## 1. The game we want
 

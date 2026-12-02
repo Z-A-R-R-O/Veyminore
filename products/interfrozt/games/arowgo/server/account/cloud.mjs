@@ -7,6 +7,7 @@ import {
 } from "node:zlib";
 import { createHash } from "node:crypto";
 import { AuthError } from "./service.mjs";
+const dailyAllowed = /^arowgo\.daily\.(v1|\d{4}-\d{2}-\d{2}\.v1(\.backup)?)$/;
 const allowed =
   /^(arowgo\.(profile\.v1|slice\.v1|level\.[a-z0-9-]+\.v1|lesson\.keys\.v1)(\.(backup|content-\d+))?|arowgo\.(sound\.v1|motion\.v1|tutorial\.(keys\.v1|snake\.v2)|lesson\.(keys|anchors|kegs)))$/;
 export function validateSnapshot(value) {
@@ -24,7 +25,7 @@ export function validateSnapshot(value) {
     if (
       !entry ||
       typeof entry.key !== "string" ||
-      !allowed.test(entry.key) ||
+      (!allowed.test(entry.key) && !dailyAllowed.test(entry.key)) ||
       seen.has(entry.key) ||
       typeof entry.raw !== "string"
     )
@@ -252,7 +253,9 @@ export function cloudProvider({
         const remaining = data.slice(7000);
         if (
           remaining.length <= 4000 &&
-          Buffer.byteLength(JSON.stringify(overflow)) + remaining.length + 100 <=
+          Buffer.byteLength(JSON.stringify(overflow)) +
+            remaining.length +
+            100 <=
             8000
         ) {
           overflow.records[value.operationId] = remaining;
