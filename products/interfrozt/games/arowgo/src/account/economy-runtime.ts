@@ -81,7 +81,8 @@ export function accountProfile(profile: Profile): Profile {
         ? current.preference.avatar
         : profile.avatar,
     avatarFrame:
-      current.preference?.frame !== undefined && current.preference.frame !== null
+      current.preference?.frame !== undefined &&
+      current.preference.frame !== null
         ? readAvatarFrame(current.preference.frame)
         : profile.avatarFrame,
     name:
@@ -301,5 +302,83 @@ export async function updateAppearance(appearance: {
     }
     emit();
     return false;
+  }
+}
+
+/** The server chooses the UTC day and persists the issued board. */
+export async function beginAccountDaily(): Promise<{
+  date: string;
+  level: import("../domain/rules").Level;
+}> {
+  if (!owner) throw Error("wallet-not-connected");
+  const account = owner;
+  const dailyClient = new EconomyClient(account, localStorage, (input) =>
+    economyRequest(account, input),
+  );
+  const challenge = await dailyClient.run("daily-start", {
+    action: "daily-start",
+  });
+  if (owner !== account) throw Error("account-changed");
+  await refreshEconomy();
+  return challenge;
+}
+export async function completeAccountDaily(date: string, state: Session) {
+  if (
+    !owner ||
+    state.mode !== "story" ||
+    state.status !== "complete" ||
+    !state.moveLog?.length
+  )
+    throw Error("invalid-completion");
+  const account = owner;
+  const queueKey = `arowgo.economy.${account}.daily-completion.${state.attemptId}`;
+  localStorage.setItem(queueKey, JSON.stringify({ date, state }));
+  const dailyClient = new EconomyClient(account, localStorage, (input) =>
+    economyRequest(account, input),
+  );
+  const result = await dailyClient.run(
+    `daily-complete-${state.attemptId}`,
+    { action: "daily-complete", date, moves: state.moveLog },
+    true,
+  );
+  if (owner !== account) throw Error("account-changed");
+  await refreshEconomy();
+  localStorage.removeItem(queueKey);
+  return result as {
+    receipt: {
+      date: string;
+      coins: number;
+      gems: number;
+      streak: number;
+      isFirstClear: boolean;
+    };
+    progress: import("../storage/daily-progress").DailyProgress;
+  };
+}
+export async function recoverAccountDailies() {
+  if (!owner) return;
+  const prefix = `arowgo.economy.${owner}.daily-completion.`;
+  const savedPrefix = `arowgo.economy.${owner}.save.arowgo.daily.account.`;
+  for (const key of Object.keys(localStorage).filter(
+    (k) => k.startsWith(savedPrefix) && k.endsWith(".v1"),
+  )) {
+    const date = key.slice(savedPrefix.length, -3);
+    const state = JSON.parse(localStorage.getItem(key)!);
+    if (state.status !== "complete" || state.mode !== "story") continue;
+    const record = localStorage.getItem(
+      `arowgo.economy.${owner}.operation.daily-complete-${state.attemptId}`,
+    );
+    if (!record || !JSON.parse(record).result)
+      localStorage.setItem(
+        prefix + state.attemptId,
+        JSON.stringify({ date, state }),
+      );
+  }
+
+  for (const key of Object.keys(localStorage).filter((k) =>
+    k.startsWith(prefix),
+  )) {
+    const pending = JSON.parse(localStorage.getItem(key)!);
+    await completeAccountDaily(pending.date, pending.state);
   }
 }

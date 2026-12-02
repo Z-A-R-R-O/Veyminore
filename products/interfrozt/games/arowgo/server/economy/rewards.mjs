@@ -65,12 +65,11 @@ export function verifyClear(levelId, contentVersion, moves, details = false) {
     ...archivedFrost,
     ...archivedHardening,
   ].find((l) => l.levelId === levelId && l.contentVersion === contentVersion);
-  if (
-    !level ||
-    level.contentVersion !== contentVersion ||
-    !Array.isArray(moves) ||
-    moves.length > level.arrows.length + 2
-  )
+  return verifyLevelClear(level, moves, details);
+}
+/** Validate a transcript against a server-issued immutable daily board. */
+export function verifyLevelClear(level, moves, details = false) {
+  if (!level || !Array.isArray(moves) || moves.length > level.arrows.length + 2)
     throw Error("invalid-completion");
   let active = level.arrows.map((a) => a.id),
     mistakes = 0;

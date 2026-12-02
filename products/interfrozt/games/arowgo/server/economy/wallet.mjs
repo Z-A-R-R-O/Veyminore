@@ -1,6 +1,12 @@
+import { getDailyLevel } from "../../src/storage/daily.ts";
+import {
+  defaultDailyProgress,
+  recordDailyCompletion,
+  isDailyDate,
+} from "../../src/storage/daily-progress.ts";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash, randomInt } from "node:crypto";
-import { rewardLevels, verifyClear } from "./rewards.mjs";
+import { rewardLevels, verifyClear, verifyLevelClear } from "./rewards.mjs";
 import {
   crates,
   gemPrices,
@@ -23,6 +29,8 @@ export function openWalletLedger(
 ) {
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS daily_challenges(day TEXT PRIMARY KEY,level TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS daily_issues(account TEXT NOT NULL,day TEXT NOT NULL,claimed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,day),FOREIGN KEY(account) REFERENCES wallets(account),FOREIGN KEY(day) REFERENCES daily_challenges(day));
  CREATE TABLE IF NOT EXISTS wallets(account TEXT PRIMARY KEY, coins INTEGER NOT NULL CHECK(coins>=0 AND coins<=1000000000), gems INTEGER NOT NULL CHECK(gems>=0 AND gems<=1000000000), revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,account TEXT NOT NULL,level TEXT NOT NULL,content INTEGER NOT NULL,expires INTEGER NOT NULL,FOREIGN KEY(account) REFERENCES wallets(account));
  CREATE TABLE IF NOT EXISTS clears(account TEXT NOT NULL,level TEXT NOT NULL,attempt TEXT NOT NULL,PRIMARY KEY(account,level));
@@ -36,9 +44,15 @@ export function openWalletLedger(
  CREATE TABLE IF NOT EXISTS preferences(account TEXT PRIMARY KEY,equipped TEXT NOT NULL,avatar TEXT,frame TEXT,name TEXT,revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS imports(account TEXT PRIMARY KEY,approval TEXT NOT NULL,manifest TEXT NOT NULL,backup TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS ledger(sequence INTEGER PRIMARY KEY AUTOINCREMENT,account TEXT NOT NULL,operation TEXT NOT NULL,reason TEXT NOT NULL,coins INTEGER NOT NULL,gems INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(account,operation));`);
-  try { db.exec("ALTER TABLE preferences ADD COLUMN avatar TEXT;"); } catch {}
-  try { db.exec("ALTER TABLE preferences ADD COLUMN frame TEXT;"); } catch {}
-  try { db.exec("ALTER TABLE preferences ADD COLUMN name TEXT;"); } catch {}
+  try {
+    db.exec("ALTER TABLE preferences ADD COLUMN avatar TEXT;");
+  } catch {}
+  try {
+    db.exec("ALTER TABLE preferences ADD COLUMN frame TEXT;");
+  } catch {}
+  try {
+    db.exec("ALTER TABLE preferences ADD COLUMN name TEXT;");
+  } catch {}
   const query = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   function seedReviewed(account, backup, replacing = false) {
@@ -72,10 +86,33 @@ export function openWalletLedger(
       );
     }
     let equipped = "classic";
+    let profile;
     try {
-      const profile = JSON.parse(
+      profile = JSON.parse(
         entries.find((e) => e.key === "arowgo.profile.v1")?.raw ?? "null",
       );
+    } catch {
+      /* A missing preference does not discard reviewed balances. */
+    }
+    {
+      // Reviewed imported balances already include these local daily entitlements.
+      // Mark them consumed; never mint them again in the account wallet.
+      const importedDates = profile?.dailyProgress?.completedDates;
+      if (Array.isArray(importedDates)) {
+        for (const date of new Set(importedDates.filter(isDailyDate))) {
+          if (!query("SELECT 1 FROM daily_challenges WHERE day=?", date))
+            run(
+              "INSERT INTO daily_challenges VALUES(?,?)",
+              date,
+              JSON.stringify(getDailyLevel(date)),
+            );
+          run(
+            "INSERT INTO daily_issues(account,day,claimed) VALUES(?,?,1) ON CONFLICT(account,day) DO UPDATE SET claimed=1",
+            account,
+            date,
+          );
+        }
+      }
       if (
         typeof profile?.equipped === "string" &&
         query(
@@ -85,8 +122,6 @@ export function openWalletLedger(
         )
       )
         equipped = profile.equipped;
-    } catch {
-      /* Preserve inventory; use the default if no preference was recorded. */
     }
     run(
       replacing
@@ -155,6 +190,17 @@ export function openWalletLedger(
       throw e;
     }
   }
+  function dailyProgress(account) {
+    return db
+      .prepare(
+        "SELECT day FROM daily_issues WHERE account=? AND claimed=1 ORDER BY day",
+      )
+      .all(account)
+      .reduce(
+        (p, r) => recordDailyCompletion(p, r.day).progress,
+        defaultDailyProgress(),
+      );
+  }
   return {
     close: () => db.close(),
     get(account) {
@@ -168,6 +214,84 @@ export function openWalletLedger(
           "SELECT sequence,operation,reason,coins,gems,created FROM ledger WHERE account=? ORDER BY sequence DESC LIMIT 100",
         )
         .all(account);
+    },
+    dailyStart(account, operation) {
+      return transact(account, operation, { type: "daily-start" }, () => {
+        const date = new Date(now()).toISOString().slice(0, 10);
+        let row = query("SELECT level FROM daily_challenges WHERE day=?", date);
+        if (!row) {
+          const level = getDailyLevel(date);
+          run(
+            "INSERT INTO daily_challenges VALUES(?,?)",
+            date,
+            JSON.stringify(level),
+          );
+          row = { level: JSON.stringify(level) };
+        }
+        run(
+          "INSERT OR IGNORE INTO daily_issues(account,day) VALUES(?,?)",
+          account,
+          date,
+        );
+        return {
+          date,
+          level: JSON.parse(row.level),
+          progress: dailyProgress(account),
+        };
+      });
+    },
+    dailyComplete(account, operation, date, moves) {
+      return transact(
+        account,
+        operation,
+        { type: "daily-complete", date, moves },
+        () => {
+          if (typeof date !== "string") throw Error("invalid-attempt");
+          const issued = query(
+            "SELECT i.claimed,c.level FROM daily_issues i JOIN daily_challenges c ON i.day=c.day WHERE i.account=? AND i.day=?",
+            account,
+            date,
+          );
+          if (!issued) throw Error("invalid-attempt");
+          verifyLevelClear(JSON.parse(issued.level), moves);
+          const coins = issued.claimed ? 0 : 50,
+            gems = issued.claimed ? 0 : 5;
+          if (!issued.claimed) {
+            run(
+              "UPDATE daily_issues SET claimed=1 WHERE account=? AND day=?",
+              account,
+              date,
+            );
+            run(
+              "UPDATE wallets SET coins=coins+?,gems=gems+?,revision=revision+1 WHERE account=?",
+              coins,
+              gems,
+              account,
+            );
+            run(
+              "INSERT INTO ledger(account,operation,reason,coins,gems,created) VALUES(?,?,?,?,?,?)",
+              account,
+              operation,
+              `daily:${date}`,
+              coins,
+              gems,
+              now(),
+            );
+          }
+          const progress = dailyProgress(account);
+          return {
+            receipt: {
+              date,
+              coins,
+              gems,
+              isFirstClear: !issued.claimed,
+              streak: progress.currentStreak,
+            },
+            progress,
+            wallet: wallet(account),
+          };
+        },
+      );
     },
     begin(account, operation, levelId) {
       return transact(account, operation, { type: "begin", levelId }, () => {
@@ -661,6 +785,8 @@ export function openWalletLedger(
       );
       return {
         accountId: account,
+        dailyProgress: dailyProgress(account),
+        dailyDate: new Date(now()).toISOString().slice(0, 10),
         progress: db
           .prepare(
             "SELECT level AS levelId,stars AS bestStars FROM progress WHERE account=? ORDER BY level",

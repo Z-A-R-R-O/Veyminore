@@ -1,3 +1,5 @@
+> Update, 2 December 2026: campaign validation covers 220 levels. Development account wallets now support once-per-UTC-date daily rewards with durable retries and shared-database duplicate protection. See [daily reward contract](DAILY-CHALLENGE.md). Production activation remains separate. Older dated rollout sections below are historical.
+
 > Current status, 20 November 2026: development wallet with all 100 campaign reward IDs and second-device completed-level restore. The sections below retain dated rollout stages; later restore work supersedes earlier statements that it is the next step. See [current account contract](ACCOUNT-SERVICES.md).
 
 # Server economy — 19 November 2026

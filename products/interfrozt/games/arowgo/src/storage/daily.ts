@@ -1,9 +1,9 @@
-import { generatePuzzle } from "../domain/generator";
-import { type Level } from "../domain/rules";
-import { levels } from "../domain/campaign";
+import { generatePuzzle } from "../domain/generator.ts";
+import { type Level } from "../domain/rules.ts";
+import { dailyFallback } from "./daily-fallback.ts";
 
-export * from "./daily-progress";
-import { getTodayDateString } from "./daily-progress";
+export * from "./daily-progress.ts";
+import { getTodayDateString } from "./daily-progress.ts";
 /** Deterministic 32-bit unsigned integer hash from string */
 export function dateToSeed(dateStr: string): number {
   let h = 0x811c9dc5;
@@ -45,7 +45,7 @@ export function getDailyLevel(dateStr = getTodayDateString()): Level {
   }
 
   // Safe fallback to campaign level 5 if all 50 generation attempts fail
-  const fallback = { ...levels[4], levelId: `daily-${dateStr}` };
+  const fallback = { ...dailyFallback, levelId: `daily-${dateStr}` };
   dailyLevelCache.set(dateStr, fallback);
   return fallback;
 }

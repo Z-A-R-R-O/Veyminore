@@ -1,6 +1,6 @@
 # Current game state
 
-Updated 27 November 2026. This is the current implementation summary; older design documents and dated test reports are not competing contracts. [Index](README.md) · [Verification](ECLIPSE-FOUNDRY-AUDIT.md) · [Open gaps](GAME-EXPERIENCE-GAPS.md).
+Updated 2 December 2026. This is the current implementation summary; older design documents and dated test reports are not competing contracts. [Index](README.md) · [Verification](ECLIPSE-FOUNDRY-AUDIT.md) · [Open gaps](GAME-EXPERIENCE-GAPS.md).
 
 ## Campaign
 
@@ -33,7 +33,7 @@ Current branding uses the purple arrow-v4 artwork; the blue A monogram is histor
 
 ## Daily Challenge
 
-Daily puzzles use the local calendar, with an active puzzle pinned to its entry date across midnight. New completion history and gems commit atomically in the profile; legacy daily history is retained read-only. Saved completed boards can recover unclaimed rewards, including after reopening on a later date. A committed receipt drives the prize reveal. Same-origin daily claims use Web Locks; unavailable storage/locks fail closed with retry. Account-wallet daily rewards remain unavailable. See [daily contract](DAILY-CHALLENGE.md).
+Guest daily puzzles use the local calendar, with an active puzzle pinned to its entry date across midnight. New completion history and gems commit atomically in the profile; legacy daily history is retained read-only. Saved completed boards can recover unclaimed rewards, including after reopening on a later date. A committed receipt drives the prize reveal. Same-origin daily claims use Web Locks; unavailable storage/locks fail closed with retry. Development account wallets now use server-issued UTC challenges and atomically grant 50 coins + 5 gems once per account/date. Durable retries and reviewed import claim history prevent duplicate payment across devices. Production activation remains gated. See [daily contract](DAILY-CHALLENGE.md).
 
 ## Accounts, storage and currency
 

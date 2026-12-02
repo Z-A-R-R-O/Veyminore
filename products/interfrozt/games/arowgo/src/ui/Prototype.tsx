@@ -7,6 +7,9 @@ import { beforeHardeningLevels } from "../domain/campaignBeforeHardening";
 import { AvatarArt } from "./elements/AvatarArt";
 import {
   hasBoostReceipt,
+  beginAccountDaily,
+  completeAccountDaily,
+  recoverAccountDailies,
   gameStorage,
   economyOwner,
   economyState,
@@ -144,13 +147,25 @@ export function Prototype() {
   const profile = accountProfile(localProfile);
   const [profileNotice, setProfileNotice] = useState("");
   const [dailyDate, setDailyDate] = useState(getTodayDateString);
+  const [accountDaily, setAccountDaily] = useState<{
+    date: string;
+    level: import("../domain/rules").Level;
+  }>();
+  const [accountDailyError, setAccountDailyError] = useState("");
+  const [accountDailyRetry, retryAccountDaily] = useState(0);
   const dailyController = useMemo(() => {
-    const level = getDailyLevel(dailyDate);
+    const level = accountDaily?.level ?? getDailyLevel(dailyDate);
     return new Controller(
       level,
-      new SaveStore(store, level, `arowgo.daily.${dailyDate}.v1`),
+      new SaveStore(
+        store,
+        level,
+        accountDaily
+          ? `arowgo.daily.account.${accountDaily.date}.v1`
+          : `arowgo.daily.${dailyDate}.v1`,
+      ),
     );
-  }, [dailyDate]);
+  }, [dailyDate, accountDaily]);
   const [dailyReceipt, setDailyReceipt] = useState<DailyWinContext>();
   const [dailyError, setDailyError] = useState("");
   const [dailyRetry, retryDaily] = useState(0);
@@ -164,7 +179,8 @@ export function Prototype() {
   useEffect(() => {
     // Keep an active puzzle pinned; refresh the calendar on return to the hub.
     const update = () => {
-      if (route !== "daily") setDailyDate(getTodayDateString());
+      if (route !== "daily" && !economyOwner())
+        setDailyDate(getTodayDateString());
     };
     update();
     const timer = setInterval(update, 1000);
@@ -175,8 +191,42 @@ export function Prototype() {
     };
   }, [route]);
   useEffect(() => {
+    if (!economyOwner()) return;
+    let disposed = false;
+    if (route !== "daily") {
+      setAccountDaily(undefined);
+      return;
+    }
+    setAccountDailyError("");
+    void beginAccountDaily()
+      .then((challenge) => {
+        if (!disposed) setAccountDaily(challenge);
+      })
+      .catch(() => {
+        if (!disposed)
+          setAccountDailyError(
+            "Could not load your account challenge. Connect and retry.",
+          );
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [route, accountDailyRetry]);
+  useEffect(() => {
+    if (!economyOwner()) return;
+    const recover = () => {
+      void recoverAccountDailies().catch(() =>
+        setProfileNotice("Daily reward pending. Reconnect to retry safely."),
+      );
+    };
+    recover();
+    window.addEventListener("online", recover);
+    return () => window.removeEventListener("online", recover);
+  }, []);
+  useEffect(() => {
     // Recover saved completed challenges even when the app reopens on a later day.
     const owner = economyOwner();
+    if (owner) return;
     const prefix = owner ? `arowgo.economy.${owner}.save.` : "";
     let disposed = false;
     if (!navigator.locks) return;
@@ -227,6 +277,7 @@ export function Prototype() {
     };
   }, []);
   useEffect(() => {
+    if (economyOwner() && !accountDaily) return;
     let disposed = false,
       pending = false,
       settled = false;
@@ -247,9 +298,16 @@ export function Prototype() {
         return claimDailyReward(gameStorage, dailyDate, !owner);
       };
       // Web Locks serialize claims across same-origin tabs. Fail closed when unsupported.
-      const claim = navigator.locks
-        ? navigator.locks.request(`arowgo.daily.${owner ?? "guest"}`, commit)
-        : Promise.reject(Error("Safe reward storage requires Web Locks"));
+      const claim = owner
+        ? completeAccountDaily(accountDaily!.date, dailyController.state).then(
+            (result) => ({
+              ...result,
+              profile: readProfile(gameStorage.getItem(PROFILE_KEY)),
+            }),
+          )
+        : navigator.locks
+          ? navigator.locks.request(`arowgo.daily.guest`, commit)
+          : Promise.reject(Error("Safe reward storage requires Web Locks"));
       void claim
         .then((result) => {
           if (disposed) return;
@@ -275,7 +333,7 @@ export function Prototype() {
       disposed = true;
       unsub();
     };
-  }, [dailyController, dailyDate, dailyRetry]);
+  }, [dailyController, dailyDate, dailyRetry, accountDaily]);
   useEffect(() => {
     const update = () => {
       try {
@@ -402,15 +460,30 @@ export function Prototype() {
       />
     );
   if (route === "daily") {
-    const today = dailyDate;
+    if (economyOwner() && !accountDaily)
+      return (
+        <main className="hub-shell">
+          <section className="glass-panel" role="status">
+            <h1>Daily Challenge</h1>
+            <p>{accountDailyError || "Loading your account challenge..."}</p>
+            {accountDailyError && (
+              <button onClick={() => retryAccountDaily((v) => v + 1)}>
+                Retry daily challenge
+              </button>
+            )}
+            <button onClick={() => go("home")}>Main menu</button>
+          </section>
+        </main>
+      );
+    const today = accountDaily?.date ?? dailyDate;
     return (
       <App
-        key={dailyDate}
+        key={today}
         controller={dailyController}
         levelNumber={1}
         profile={profile}
         isDaily
-        dailyTitle={`Daily · ${formatDailyDate(today)}`}
+        dailyTitle={`Daily · ${formatDailyDate(today)}${economyOwner() ? " · UTC" : ""}`}
         dailyContext={
           dailyReceipt ?? {
             streak: dailyProgress.currentStreak,
@@ -629,9 +702,9 @@ export function Prototype() {
             stars={stars}
             next={next}
             name={profile.name}
-            dailyProgress={dailyProgress}
-            today={dailyDate}
-            dailyRewards={!economyOwner()}
+            dailyProgress={remote?.dailyProgress ?? dailyProgress}
+            today={remote?.dailyDate ?? dailyDate}
+            dailyRewards={true}
             onPlay={() =>
               completed === levels.length ? go("finale") : play(next)
             }

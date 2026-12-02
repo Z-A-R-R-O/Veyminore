@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## Account daily rewards — 2 December 2026
+
+Added server-issued UTC daily boards, proof verification, atomic account/date reward claims, retained receipts and reconnect recovery. Reviewed daily history is marked paid without changing imported balances. Verified concurrency and rollback with isolated SQLite connections; no live wallet migration or production enablement. See [daily contract](DAILY-CHALLENGE.md).
+
 ## Daily dates and reward safety — 2 December 2026
 
 Pinned active challenge identity, atomic profile/history reward commit, legacy preservation, committed prize receipts, daily claim locking and completed-board recovery. Daily HUD excludes campaign coin awards and Practice grants no daily reward. See [contract and verification scope](DAILY-CHALLENGE.md).

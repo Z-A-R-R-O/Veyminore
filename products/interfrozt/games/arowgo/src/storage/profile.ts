@@ -1,11 +1,11 @@
-import { readDailyProgress, type DailyProgress } from "./daily-progress";
-import { readAvatarFrame, type AvatarFrame } from "./avatar-frames";
+import { readDailyProgress, type DailyProgress } from "./daily-progress.ts";
+import { readAvatarFrame, type AvatarFrame } from "./avatar-frames.ts";
 import {
   readAvatarBackground,
   type AvatarBackground,
-} from "./avatar-backgrounds";
-import { isAvatar, type Avatar } from "./avatars";
-export type { Avatar } from "./avatars";
+} from "./avatar-backgrounds.ts";
+import { isAvatar, type Avatar } from "./avatars.ts";
+export type { Avatar } from "./avatars.ts";
 export const PROFILE_KEY = "arowgo.profile.v1";
 export type Rarity = "common" | "rare" | "epic" | "legendary" | "mythic";
 export const skins = [

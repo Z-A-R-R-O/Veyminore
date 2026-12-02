@@ -163,6 +163,15 @@ export function createAccountService({
             transactions: economy.history(s.account.id),
             inventory: economy.inventory(s.account.id),
           };
+        if (body?.action === "daily-start")
+          return economy.dailyStart(s.account.id, body.operationId);
+        if (body?.action === "daily-complete")
+          return economy.dailyComplete(
+            s.account.id,
+            body.operationId,
+            body.date,
+            body.moves,
+          );
         if (body?.action === "begin")
           return economy.begin(s.account.id, body.operationId, body.levelId);
         if (body?.action === "complete")

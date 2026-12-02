@@ -3,6 +3,8 @@ import type { Profile, Reward } from "../storage/profile";
 export type Wallet = { coins: number; gems: number; revision: number };
 export type EconomyState = {
   accountId: string;
+  dailyProgress?: import("../storage/daily-progress").DailyProgress;
+  dailyDate?: string;
   wallet: Wallet | null;
   inventory: Profile["owned"];
   cleared: string[];

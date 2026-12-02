@@ -7,7 +7,7 @@ import {
   type Arrow,
   type Cell,
   type Level,
-} from "./rules";
+} from "./rules.ts";
 
 export const GENERATOR_VERSION = 4;
 export interface GenerationOptions {
