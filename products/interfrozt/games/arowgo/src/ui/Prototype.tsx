@@ -1,3 +1,5 @@
+import { claimDailyReward, dailyProgressFrom } from "../storage/daily-rewards";
+import type { DailyWinContext } from "./WinMoment";
 import { beforeAstralHardeningLevels } from "../domain/campaignBeforeAstralHardening";
 import { ProfileShortcut } from "./elements/ProfileShortcut";
 import { beforeDensityLevels } from "../domain/campaignBeforeDensity";
@@ -21,7 +23,7 @@ import { beforeTimingLevels } from "../domain/campaignBeforeTiming";
 import { beforePlanningLevels } from "../domain/campaignBeforePlanning";
 import { beforeChallengeLevels } from "../domain/campaignBeforeChallenge";
 import { CoveLesson } from "./CoveLesson";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { App } from "./App";
 import { SnakeTutorial } from "./SnakeTutorial";
 import { MechanicPreview } from "./MechanicPreview";
@@ -55,17 +57,11 @@ import {
   type Profile,
 } from "../storage/profile";
 import {
-  DAILY_STORAGE_KEY,
   DAILY_REWARD_COINS,
-  DAILY_REWARD_GEMS,
   getTodayDateString,
   getDailyLevel,
-  readDailyProgress,
-  recordDailyCompletion,
   defaultDailyProgress,
-  type DailyProgress,
   formatDailyDate,
-  dayDifference,
 } from "../storage/daily";
 import { useMotion } from "./useMotion";
 import { SoundSetting } from "./Sound";
@@ -73,15 +69,6 @@ const store = {
   getItem: (key: string) => gameStorage.getItem(key),
   setItem: (key: string, value: string) => gameStorage.setItem(key, value),
 };
-const dailyLevel = getDailyLevel();
-const dailyController = new Controller(
-  dailyLevel,
-  new SaveStore(
-    store,
-    dailyLevel,
-    "arowgo.daily." + getTodayDateString() + ".v1",
-  ),
-);
 const controllers = levels.map(
   (level, i) =>
     new Controller(
@@ -156,55 +143,150 @@ export function Prototype() {
   const walletMessage = useSyncExternalStore(subscribeEconomy, economyMessage);
   const profile = accountProfile(localProfile);
   const [profileNotice, setProfileNotice] = useState("");
-  const [dailyProgress, setDailyProgress] = useState<DailyProgress>(() => {
+  const [dailyDate, setDailyDate] = useState(getTodayDateString);
+  const dailyController = useMemo(() => {
+    const level = getDailyLevel(dailyDate);
+    return new Controller(
+      level,
+      new SaveStore(store, level, `arowgo.daily.${dailyDate}.v1`),
+    );
+  }, [dailyDate]);
+  const [dailyReceipt, setDailyReceipt] = useState<DailyWinContext>();
+  const [dailyError, setDailyError] = useState("");
+  const [dailyRetry, retryDaily] = useState(0);
+  const [dailyProgress, setDailyProgress] = useState(() => {
     try {
-      return readDailyProgress(gameStorage.getItem(DAILY_STORAGE_KEY));
+      return dailyProgressFrom(gameStorage);
     } catch {
       return defaultDailyProgress();
     }
   });
-
-  function handleDailyComplete() {
-    try {
-      const previous = readDailyProgress(
-        gameStorage.getItem(DAILY_STORAGE_KEY),
-      );
-      const result = recordDailyCompletion(previous, getTodayDateString());
-      if (!result.isFirstClearToday) return;
-      const oldProfile = gameStorage.getItem(PROFILE_KEY);
-      const nextProfile = {
-        ...readProfile(oldProfile),
-        gems:
-          readProfile(oldProfile).gems +
-          (economyOwner() ? 0 : result.gemsEarned),
-      };
-      gameStorage.setItem(PROFILE_KEY, JSON.stringify(nextProfile));
-      try {
-        gameStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(result.progress));
-      } catch (error) {
-        gameStorage.setItem(
-          PROFILE_KEY,
-          oldProfile ?? JSON.stringify(readProfile(null)),
-        );
-        throw error;
-      }
-      setProfile(nextProfile);
-      setDailyProgress(result.progress);
-    } catch {
-      setProfileNotice(
-        "Daily progress could not be saved. Please retry when storage is available.",
-      );
-    }
-  }
-
   useEffect(() => {
-    const unsub = dailyController.subscribe(() => {
+    // Keep an active puzzle pinned; refresh the calendar on return to the hub.
+    const update = () => {
+      if (route !== "daily") setDailyDate(getTodayDateString());
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    window.addEventListener("focus", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [route]);
+  useEffect(() => {
+    // Recover saved completed challenges even when the app reopens on a later day.
+    const owner = economyOwner();
+    const prefix = owner ? `arowgo.economy.${owner}.save.` : "";
+    let disposed = false;
+    if (!navigator.locks) return;
+    void navigator.locks
+      .request(`arowgo.daily.${owner ?? "guest"}`, () => {
+        if (owner !== economyOwner()) return;
+        const dates = Object.keys(localStorage)
+          .filter((k) => k.startsWith(prefix))
+          .map(
+            (k) =>
+              /^arowgo\.daily\.(\d{4}-\d{2}-\d{2})\.v1$/.exec(
+                k.slice(prefix.length),
+              )?.[1],
+          )
+          .filter((d): d is string => !!d && d < getTodayDateString())
+          .sort();
+        for (const date of dates) {
+          const progress = dailyProgressFrom(gameStorage);
+          if (progress.lastCompletedDate && date <= progress.lastCompletedDate)
+            continue;
+          const raw = gameStorage.getItem(`arowgo.daily.${date}.v1`);
+          if (!raw || JSON.parse(raw).status !== "complete") continue;
+          const level = getDailyLevel(date);
+          const restored = new Controller(
+            level,
+            new SaveStore(store, level, `arowgo.daily.${date}.v1`),
+          );
+          if (
+            restored.state.status !== "complete" ||
+            restored.state.mode !== "story"
+          )
+            continue;
+          const result = claimDailyReward(gameStorage, date, !owner);
+          if (!disposed) {
+            setProfile(result.profile);
+            setDailyProgress(result.progress);
+          }
+        }
+      })
+      .catch(() => {
+        if (!disposed)
+          setProfileNotice(
+            "An earlier daily reward needs recovery. Its save has been kept.",
+          );
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+  useEffect(() => {
+    let disposed = false,
+      pending = false,
+      settled = false;
+    setDailyReceipt(undefined);
+    setDailyError("");
+    const change = () => {
       refresh((v) => v + 1);
-      if (dailyController.state.status === "complete") {
-        handleDailyComplete();
+      if (dailyController.state.status !== "complete") {
+        settled = false;
+        setDailyReceipt(undefined);
+        return;
       }
-    });
-    return unsub;
+      if (dailyController.state.mode !== "story" || pending || settled) return;
+      pending = true;
+      const owner = economyOwner();
+      const commit = () => {
+        if (owner !== economyOwner()) throw Error("Account changed");
+        return claimDailyReward(gameStorage, dailyDate, !owner);
+      };
+      // Web Locks serialize claims across same-origin tabs. Fail closed when unsupported.
+      const claim = navigator.locks
+        ? navigator.locks.request(`arowgo.daily.${owner ?? "guest"}`, commit)
+        : Promise.reject(Error("Safe reward storage requires Web Locks"));
+      void claim
+        .then((result) => {
+          if (disposed) return;
+          settled = true;
+          setProfile(result.profile);
+          setDailyProgress(result.progress);
+          setDailyReceipt(result.receipt);
+          setDailyError("");
+        })
+        .catch(() => {
+          if (!disposed)
+            setDailyError(
+              "Reward could not be confirmed. Retry saving safely.",
+            );
+        })
+        .finally(() => {
+          pending = false;
+        });
+    };
+    const unsub = dailyController.subscribe(change);
+    change(); // Recover a completed board whose reward was interrupted before commit.
+    return () => {
+      disposed = true;
+      unsub();
+    };
+  }, [dailyController, dailyDate, dailyRetry]);
+  useEffect(() => {
+    const update = () => {
+      try {
+        setProfile(readProfile(gameStorage.getItem(PROFILE_KEY)));
+        setDailyProgress(dailyProgressFrom(gameStorage));
+      } catch {
+        /* Keep the last readable state. */
+      }
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
   }, []);
   useEffect(() => {
     for (const c of controllers)
@@ -216,6 +298,18 @@ export function Prototype() {
   }, [profile]);
   function saveProfile(next: Profile) {
     try {
+      const latest = readProfile(gameStorage.getItem(PROFILE_KEY));
+      if (
+        JSON.stringify(latest.dailyProgress) !==
+        JSON.stringify(localProfile.dailyProgress)
+      ) {
+        setProfile(latest);
+        setDailyProgress(dailyProgressFrom(gameStorage));
+        setProfileNotice(
+          "Your daily reward changed in another tab. Please try again.",
+        );
+        return false;
+      }
       gameStorage.setItem(PROFILE_KEY, JSON.stringify(next));
       setProfile(next);
       setProfileNotice("");
@@ -308,29 +402,32 @@ export function Prototype() {
       />
     );
   if (route === "daily") {
-    const today = getTodayDateString();
-    const isCompleteToday = dailyProgress.lastCompletedDate === today;
-    const projectedStreak = isCompleteToday
-      ? dailyProgress.currentStreak
-      : dailyProgress.lastCompletedDate &&
-          dayDifference(dailyProgress.lastCompletedDate, today) === 1
-        ? dailyProgress.currentStreak + 1
-        : 1;
-
+    const today = dailyDate;
     return (
       <App
-        key="daily"
+        key={dailyDate}
         controller={dailyController}
         levelNumber={1}
         profile={profile}
         isDaily
         dailyTitle={`Daily · ${formatDailyDate(today)}`}
-        dailyContext={{
-          streak: projectedStreak,
-          isFirstClear: !isCompleteToday,
-          coins: economyOwner() ? 0 : DAILY_REWARD_COINS,
-          gems: economyOwner() ? 0 : DAILY_REWARD_GEMS,
-        }}
+        dailyContext={
+          dailyReceipt ?? {
+            streak: dailyProgress.currentStreak,
+            isFirstClear: false,
+            coins: 0,
+            gems: 0,
+          }
+        }
+        dailyNotice={
+          dailyError ||
+          (!dailyReceipt &&
+          dailyController.state.status === "complete" &&
+          dailyController.state.mode === "story"
+            ? "Saving daily reward..."
+            : "")
+        }
+        onRetryDaily={() => retryDaily((v) => v + 1)}
         gems={profile.gems}
         skin={profile.equipped}
         otherCoins={coins}
@@ -533,11 +630,13 @@ export function Prototype() {
             next={next}
             name={profile.name}
             dailyProgress={dailyProgress}
+            today={dailyDate}
             dailyRewards={!economyOwner()}
             onPlay={() =>
               completed === levels.length ? go("finale") : play(next)
             }
             onDaily={() => {
+              setDailyDate(getTodayDateString());
               if (dailyController.state.status !== "playing") {
                 dailyController.restart("story");
               }

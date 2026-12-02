@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## Daily dates and reward safety — 2 December 2026
+
+Pinned active challenge identity, atomic profile/history reward commit, legacy preservation, committed prize receipts, daily claim locking and completed-board recovery. Daily HUD excludes campaign coin awards and Practice grants no daily reward. See [contract and verification scope](DAILY-CHALLENGE.md).
+
 ## Daily/account branch integration — 28 November 2026
 
 Merged `cloud_save_and_deployment_docs` through `696d769` into the 220-level preview branch. Preserved Foundry rules, dynamic world labels and shared profile shortcuts. Added Daily Challenge, streaks, account continuity and multi-chunk cloud infrastructure. Daily reward callbacks are deduplicated and clock rollback cannot reclaim a date. Daily currency is local-only; bound server wallets do not yet support daily rewards. The new cloud capacity fixtures cover 100 levels; full 220-level live-provider capacity acceptance remains open.

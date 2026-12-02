@@ -31,6 +31,10 @@ Home, Worlds, Modes, play, results, Profile, Shop, Settings and finale are imple
 
 Current branding uses the purple arrow-v4 artwork; the blue A monogram is historical. Matcha display fonts and Satoshi support the interface. Existing supplied audio and generated art still require release rights review. Move feedback, unlock bubbles and reduced-motion behavior are implemented. The collection currently contains 15 arrow skins and three crates; five chest tiers, Ethereal and a 100-skin launch catalog remain a [proposal](CHEST-AND-SKIN-LAUNCH-PLAN.md).
 
+## Daily Challenge
+
+Daily puzzles use the local calendar, with an active puzzle pinned to its entry date across midnight. New completion history and gems commit atomically in the profile; legacy daily history is retained read-only. Saved completed boards can recover unclaimed rewards, including after reopening on a later date. A committed receipt drives the prize reveal. Same-origin daily claims use Web Locks; unavailable storage/locks fail closed with retry. Account-wallet daily rewards remain unavailable. See [daily contract](DAILY-CHALLENGE.md).
+
 ## Accounts, storage and currency
 
 There are distinct modes; do not mix their authority or restore behavior:

@@ -24,7 +24,10 @@ test("merged daily challenge starts, completes once and preserves campaign", asy
     return solve(getDailyLevel())!;
   });
   for (const id of order) {
-    const arrow = page.getByRole("button", { name: `Slide arrow ${id}`, exact: true });
+    const arrow = page.getByRole("button", {
+      name: `Slide arrow ${id}`,
+      exact: true,
+    });
     await expect(arrow).toBeVisible();
     const box = (await arrow.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -37,7 +40,9 @@ test("merged daily challenge starts, completes once and preserves campaign", asy
   const state = await page.evaluate(() =>
     Object.fromEntries(Object.entries(localStorage)),
   );
-  expect(JSON.parse(state["arowgo.daily.v1"]).completedDates).toHaveLength(1);
+  expect(
+    JSON.parse(state["arowgo.profile.v1"]).dailyProgress.completedDates,
+  ).toHaveLength(1);
   expect(JSON.parse(state["arowgo.profile.v1"]).gems).toBe(5);
   expect(state["arowgo.save.v1"]).toBeUndefined();
   await page.reload();

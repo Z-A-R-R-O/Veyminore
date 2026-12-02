@@ -42,6 +42,8 @@ export function App({
   isDaily = false,
   dailyTitle,
   dailyContext,
+  dailyNotice,
+  onRetryDaily,
 }: {
   controller: Controller;
   profile?: Profile;
@@ -59,6 +61,8 @@ export function App({
   isDaily?: boolean;
   dailyTitle?: string;
   dailyContext?: DailyWinContext;
+  dailyNotice?: string;
+  onRetryDaily?: () => void;
 }) {
   const state = useSyncExternalStore(
     controller.subscribe,
@@ -468,12 +472,12 @@ export function App({
               <div className="hud glass-panel">
                 <div
                   className="balance"
-                  aria-label={`${state.coins + otherCoins} earned coins`}
+                  aria-label={`${(isDaily ? 0 : state.coins) + otherCoins} earned coins`}
                 >
                   <Coin />
                   <strong>
                     <CountUp
-                      value={state.coins + otherCoins}
+                      value={(isDaily ? 0 : state.coins) + otherCoins}
                       animate={!motion.reduced}
                     />
                   </strong>
@@ -672,7 +676,8 @@ export function App({
                           : "Your coins and best stars are safe."}
                       </p>
                       {state.status === "complete" &&
-                        state.mode === "story" && (
+                        state.mode === "story" &&
+                        !isDaily && (
                           <p
                             className={
                               economyNotice !== undefined
@@ -700,6 +705,16 @@ export function App({
                             dailyContext={dailyContext}
                           />
                         </>
+                      )}
+                      {isDaily && dailyNotice && (
+                        <div role="status">
+                          <p>{dailyNotice}</p>
+                          {dailyNotice.includes("Retry") && (
+                            <button onClick={onRetryDaily}>
+                              Retry saving reward
+                            </button>
+                          )}
+                        </div>
                       )}
                       <div
                         className="result-feedback"

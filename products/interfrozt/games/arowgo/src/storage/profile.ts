@@ -1,3 +1,4 @@
+import { readDailyProgress, type DailyProgress } from "./daily-progress";
 import { readAvatarFrame, type AvatarFrame } from "./avatar-frames";
 import {
   readAvatarBackground,
@@ -171,6 +172,7 @@ export interface Reward {
   crate: CrateId;
 }
 export interface Profile {
+  dailyProgress?: DailyProgress;
   gems: number;
   gemGiftClaimed: boolean;
   timeBoosts: string[];
@@ -275,6 +277,9 @@ export function readProfile(raw: string | null): Profile {
     )
       return guest();
     return {
+      ...(p.dailyProgress
+        ? { dailyProgress: readDailyProgress(JSON.stringify(p.dailyProgress)) }
+        : {}),
       gems,
       gemGiftClaimed,
       timeBoosts,

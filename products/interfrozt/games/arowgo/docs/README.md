@@ -4,6 +4,8 @@ Reconciled 27 November 2026. Start with the current summaries; dated rollout not
 
 ## Current entry points
 
+- [Product and launch master plan](../MASTERPLAN.md): intended experience, phased execution, acceptance gates and unresolved product decisions (2 December 2026).
+
 - [Game state](CURRENT-GAME-STATE.md): 220 levels, behavior, accounts and limitations.
 - [Production deployment](DEPLOYMENT-PRODUCTION.md): Vercel CDN live release and service boundaries.
 - [Production infrastructure](PRODUCTION-ACCOUNT-INFRASTRUCTURE.md): durable sessions, rate limiting, ledger backups and recovery runbooks.
@@ -18,6 +20,8 @@ Reconciled 27 November 2026. Start with the current summaries; dated rollout not
 - [Account services](ACCOUNT-SERVICES.md), [setup](ACCOUNT-SETUP.md), [wallet](SERVER-ECONOMY.md).
 
 ## Gameplay and content
+
+[Daily Challenge](DAILY-CHALLENGE.md): pinned dates, atomic local rewards, legacy history preservation and recovery.
 
 [Mechanics handbook](MECHANICS-HANDBOOK.md) · [Generator specification](GENERATOR-SPECIFICATION.md) · [Level register](LEVEL-DIFFICULTY-REGISTER.md) · [Asset catalog](ASSET-CATALOG.md).
 

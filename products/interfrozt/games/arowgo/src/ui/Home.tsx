@@ -14,6 +14,7 @@ export function Home({
   name,
   dailyProgress,
   dailyRewards = true,
+  today,
   onPlay,
   onDaily,
   onNavigate,
@@ -24,11 +25,12 @@ export function Home({
   name: string;
   dailyProgress?: DailyProgress;
   dailyRewards?: boolean;
+  today?: string;
   onPlay: () => void;
   onDaily?: () => void;
   onNavigate: (path: string) => void;
 }) {
-  const todayStr = getTodayDateString();
+  const todayStr = today ?? getTodayDateString();
   const isCompletedToday = dailyProgress?.lastCompletedDate === todayStr;
   const currentStreak = dailyProgress?.currentStreak ?? 0;
 
