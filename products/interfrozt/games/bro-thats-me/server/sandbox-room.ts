@@ -69,8 +69,12 @@ export class SandboxRoom extends Room {
       seat?.input.receive(packet, performance.now());
     });
     this.onMessage("*", () => {});
-    this.setSimulationInterval((delta) => {
-      this.debt += Math.min(delta, frameMs * 4);
+    let previous = performance.now();
+    this.setSimulationInterval(() => {
+      // Colyseus also advances its room clock from other callbacks.
+      const now = performance.now();
+      this.debt += Math.min(now - previous, frameMs * 4);
+      previous = now;
       while (this.debt + 1e-6 >= frameMs) {
         this.debt -= frameMs;
         this.updateRoom();
@@ -183,15 +187,31 @@ export class SandboxRoom extends Room {
         );
         this.simulation = stepSandbox(this.simulation, intents);
         for (const data of this.simulation.hits)
-          this.effects.push({ seq: ++this.eventSeq, kind: "hit", data });
+          this.effects.push({
+            seq: ++this.eventSeq,
+            tick: this.simulation.tick,
+            kind: "hit",
+            data,
+          });
         for (const data of this.simulation.eliminations)
-          this.effects.push({ seq: ++this.eventSeq, kind: "death", data });
+          this.effects.push({
+            seq: ++this.eventSeq,
+            tick: this.simulation.tick,
+            kind: "death",
+            data,
+          });
         for (const data of this.simulation.powers.slips)
-          this.effects.push({ seq: ++this.eventSeq, kind: "slip", data });
+          this.effects.push({
+            seq: ++this.eventSeq,
+            tick: this.simulation.tick,
+            kind: "slip",
+            data,
+          });
         for (const power of this.simulation.powers.events) {
           const { id, owner, mode, x, y, direction, targets, fallback } = power;
           this.effects.push({
             seq: ++this.eventSeq,
+            tick: this.simulation.tick,
             kind: "power",
             data: { id, owner, mode, x, y, direction, targets, fallback },
           });

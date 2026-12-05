@@ -1,3 +1,6 @@
+import { appendFileSync } from "node:fs";
+import { announceChaos, chaosTuning } from "../../src/domain/chaos";
+import { sandboxTuning } from "../../src/domain/movement";
 import { Client, type Room } from "@colyseus/sdk";
 import { matchMaker } from "@colyseus/core";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -152,10 +155,22 @@ test("four real connections receive distinct private slots, reject capacity and 
   for (let i = 0; i < 4; i++) peers.push(await join(id));
   expect(peers.map((peer) => peer.session().id)).toEqual([0, 1, 2, 3]);
   await expect(new Client(endpoint).joinById(id)).rejects.toThrow();
-  await expect.poll(() => peers[0].world().tick, { timeout: 6500 }).toBeGreaterThanOrEqual(244);
-  expect(peers.map((peer) => ({ tick: peer.world().tick, lives: peer.world().bros.map((bro) => bro?.life), slot: peer.own().slot }))).toEqual(peers.map((peer) => ({
-    tick: peer.world().tick, lives: ["ALIVE", "ALIVE", "ALIVE", "ALIVE"], slot: expect.objectContaining({ issued: 240 }),
-  })));
+  await expect
+    .poll(() => peers[0].world().tick, { timeout: 6500 })
+    .toBeGreaterThanOrEqual(244);
+  expect(
+    peers.map((peer) => ({
+      tick: peer.world().tick,
+      lives: peer.world().bros.map((bro) => bro?.life),
+      slot: peer.own().slot,
+    })),
+  ).toEqual(
+    peers.map((peer) => ({
+      tick: peer.world().tick,
+      lives: ["ALIVE", "ALIVE", "ALIVE", "ALIVE"],
+      slot: expect.objectContaining({ issued: 240 }),
+    })),
+  );
   const resolved = peers.map((peer) => peer.own().slot!);
   expect(new Set(resolved.map(({ id }) => id)).size).toBe(4);
   expect(new Set(resolved.map(({ issued }) => issued))).toEqual(new Set([240]));
@@ -249,7 +264,13 @@ test("real clients move independently, block, push, stack, carry and trade punch
     await wait(85);
   }
   a.send();
-  await expect.poll(() => ({ support: position(a, 0).support, x: position(a, 0).x, feet: position(a, 0).feet, baseX: position(a, 1).x }))
+  await expect
+    .poll(() => ({
+      support: position(a, 0).support,
+      x: position(a, 0).x,
+      feet: position(a, 0).feet,
+      baseX: position(a, 1).x,
+    }))
     .toMatchObject({ support: 1 });
 
   const stacked = position(a, 0).x;
@@ -304,13 +325,15 @@ test("reservation keeps a vulnerable avatar and forced locked power, rotates cre
   await expect.poll(() => b.world().tick).toBeGreaterThan(0);
   await a.close();
   await expect.poll(() => position(b, 0).connected).toBe(false);
-  await expect.poll(() => b.world().tick, { timeout: 2500 }).toBeGreaterThan(75);
+  await expect
+    .poll(() => b.world().tick, { timeout: 2500 })
+    .toBeGreaterThan(75);
   await expect
     .poll(() => [...b.effects.values()].filter(({ kind }) => kind === "power"))
     .toHaveLength(1);
   expect(
-    [...b.effects.values()].find(({ kind }) => kind === "power")?.data,
-  ).toMatchObject({ owner: 0, mode: "forced" });
+    [...b.effects.values()].find(({ kind }) => kind === "power"),
+  ).toMatchObject({ tick: 72, data: { owner: 0, mode: "forced" } });
   const resumed = await join(id, endpoint, first.credential);
   expect(resumed.session()).toMatchObject({
     id: first.id,
@@ -423,14 +446,23 @@ test.each([
   "real TCP connections converge at %ims added RTT and %ims jitter spread",
   async (rtt, jitter) => {
     const route = rtt ? await relay(rtt, jitter) : null;
-    const id = await createRoom({ initial: onFloor });
+    const id = await createRoom({
+      initial() {
+        const state = onFloor(850, 850);
+        Object.assign(state.bros[1], { feet: 374, support: 0 });
+        return state;
+      },
+    });
     try {
       const a = await join(id, route?.endpoint);
       const b = await join(id);
+      await expect.poll(() => a.world().bros[1]?.support).toBe(0);
       const samples = [];
+      const drift = [];
       const started = performance.now();
       const firstFrames = a.raw.length;
       const firstSnapshots = a.count();
+      const firstClock = a.world().clock;
       for (let i = 0; i < 5; i++) {
         const start = performance.now();
         const seq = a.send({ move: i % 2 === 0 ? 1 : -1 });
@@ -438,32 +470,40 @@ test.each([
           await wait(7);
         expect(a.own().ack).toBeGreaterThanOrEqual(seq);
         samples.push(performance.now() - start);
+        expect(position(a, 1).support).toBe(0);
+        drift.push(Math.abs(position(a, 1).x - position(a, 0).x));
       }
       a.send();
       await wait(430 + rtt);
       const error = Math.abs(position(a, 0).x - position(b, 0).x);
-      expect(error).toBeLessThan(1);
-      const metrics = (matchMaker.getLocalRoomById(id) as SandboxRoom)
+      const server = (matchMaker.getLocalRoomById(id) as SandboxRoom)
         .measurements;
-      expect(p95(metrics)).toBeLessThan(33);
       const duration = (performance.now() - started) / 1000;
-      console.log(
-        JSON.stringify({
-          rtt,
-          jitter,
-          ackP95Ms: p95(samples),
-          serverP95Ms: p95(metrics),
-          convergenceX: error,
-          snapshotsPerSecond: Math.round(
-            (a.count() - firstSnapshots) / duration,
-          ),
-          inboundBytesPerSecond: Math.round(
-            a.raw
-              .slice(firstFrames)
-              .reduce((sum, frame) => sum + frame.length, 0) / duration,
-          ),
-        }),
-      );
+      const metrics = {
+        rtt,
+        jitter,
+        ackP95Ms: p95(samples),
+        serverP95Ms: p95(server),
+        convergenceX: error,
+        stackDriftMax: Math.max(...drift),
+        dispatcherHz: Math.round((a.world().clock - firstClock) / duration),
+        snapshotsPerSecond: Math.round((a.count() - firstSnapshots) / duration),
+        inboundBytesPerSecond: Math.round(
+          a.raw
+            .slice(firstFrames)
+            .reduce((sum, frame) => sum + frame.length, 0) / duration,
+        ),
+      };
+      if (process.env.BTM_NETWORK_METRICS)
+        appendFileSync(
+          process.env.BTM_NETWORK_METRICS,
+          JSON.stringify(metrics) + "\n",
+        );
+      expect(error).toBeLessThan(1);
+      expect(metrics.serverP95Ms).toBeLessThan(33);
+      expect(metrics.dispatcherHz).toBeGreaterThanOrEqual(26);
+      expect(metrics.dispatcherHz).toBeLessThanOrEqual(34);
+      expect(metrics.stackDriftMax).toBeLessThan(1);
       await a.close();
       await b.close();
     } finally {
@@ -472,3 +512,115 @@ test.each([
   },
   15_000,
 );
+
+test("reconnect restores a still-secret slot and its original deadline", async () => {
+  const id = await createRoom({
+    initial() {
+      const state = onFloor();
+      issuePower(state.powers, 0, "P02", 0, 800);
+      issuePower(state.powers, 1, "P04", 0, 800);
+      return state;
+    },
+  });
+  const a = await join(id);
+  const b = await join(id);
+  const old = a.session();
+  const slot = a.own().slot;
+  await a.close();
+  await expect.poll(() => position(b, 0).connected).toBe(false);
+  const resumed = await join(id, endpoint, old.credential);
+  expect(resumed.own().slot).toEqual(slot);
+  expect(resumed.own().slot).toMatchObject({ id: "P02", expires: 800 });
+  expect(resumed.session()).toMatchObject({ id: 0, epoch: 2 });
+  expect(Buffer.concat(resumed.raw).includes(Buffer.from("P04"))).toBe(false);
+  expect(Buffer.concat(b.raw).includes(Buffer.from("P02"))).toBe(false);
+  await resumed.close();
+  await b.close();
+});
+
+test("two independent inputs resolve the server's Everybody Jump and clients agree on terrain", async () => {
+  for (const type of ["C05", "C02"] as const) {
+    const id = await createRoom({
+      initial() {
+        const state = onFloor();
+        for (const bro of state.bros.slice(2)) bro.life = "GHOST";
+        const allowed = announceChaos(
+          state.chaos,
+          type,
+          state.bros,
+          state.mode,
+          state.lava,
+          0,
+          sandboxTuning,
+          { ...chaosTuning, warning: 0.3 },
+          type === "C02" ? "east" : undefined,
+        );
+        if (!allowed) throw new Error("Unsafe integration fixture");
+        return state;
+      },
+    });
+    const a = await join(id);
+    const b = await join(id);
+    await expect
+      .poll(() => [a.world().chaos.event?.phase, b.world().chaos.event?.phase])
+      .toEqual(["ACTIVE", "ACTIVE"]);
+    expect(a.world().chaos.event).toEqual(b.world().chaos.event);
+    if (type === "C05") {
+      a.send({ jump: true });
+      b.send({ jump: true });
+      await expect
+        .poll(() => [
+          a.world().chaos.event?.result,
+          b.world().chaos.event?.result,
+        ])
+        .toEqual(["defused", "defused"]);
+      const [first, second] = a.world().chaos.event!.jumps;
+      expect(Math.abs(first! - second!)).toBeLessThanOrEqual(60);
+    } else {
+      expect(a.world().chaos.event?.block).toBe("east");
+    }
+    await a.close();
+    await b.close();
+  }
+}, 12_000);
+
+test("real wire rejects malformed, forged and replayed intents and bounds a flood", async () => {
+  const id = await createRoom({ initial: onFloor });
+  const a = await join(id);
+  const b = await join(id);
+  await expect.poll(() => a.world().tick).toBeGreaterThan(0);
+  const origin = position(b, 1).x;
+  const packet = {
+    seq: 1,
+    epoch: a.session().epoch,
+    move: 0,
+    fly: 0,
+    jump: false,
+    use: false,
+  };
+  for (const bad of [
+    null,
+    [],
+    { ...packet, move: 2 },
+    { ...packet, playerId: 1 },
+    { ...packet, x: 999 },
+    { ...packet, epoch: 99 },
+    { ...packet, nonce: 3 },
+  ]) {
+    a.room.send("intent", bad);
+  }
+  await wait(125);
+  expect(a.own().ack).toBe(0);
+  expect(position(b, 1).x).toBe(origin);
+  a.room.send("intent", packet);
+  await expect.poll(() => a.own().ack).toBe(1);
+  a.room.send("intent", { ...packet, use: true });
+  await wait(100);
+  expect(a.own().energy).toBe(100);
+  for (let seq = 2; seq <= 100; seq++)
+    a.room.send("intent", { ...packet, seq });
+  await expect.poll(() => a.own().ack).toBeGreaterThan(1);
+  expect(a.own().ack).toBeLessThan(100);
+  await a.close();
+  await b.close();
+});

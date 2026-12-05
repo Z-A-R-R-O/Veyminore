@@ -26,6 +26,11 @@ export async function startServer(
   const transport = new WebSocketTransport({
     maxPayload: 768,
     perMessageDeflate: false,
+    beforeUpgrade(request) {
+      const origin = request.headers.get("origin");
+      if (origin && !originsOk(origin))
+        return new Response(null, { status: 403 });
+    },
   });
   let roomId = "";
   const server = new Server({

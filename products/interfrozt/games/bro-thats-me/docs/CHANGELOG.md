@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-003 — 2026-12-05
+
+Added the optional authoritative Colyseus sandbox, with bounded input, movement prediction and reconciliation, remote interpolation, private power messages, and a 20-second reconnect reservation. Fixed server timekeeping and verified independent clients, synchronized jumps, wire privacy and delay/jitter conditions. TCP packet-loss testing remains open. [Verification](verification/2026-12-05-btm-003.md)
+
 ## BTM-025 — 2026-12-05
 
 Added Lights Out, safely restorable floor gaps, telegraphed lava, and the local Everybody Jump challenge. Terrain rendering, movement, strike occlusion and peel collision share the simulation's block state. Added a seeded room schedule, bounded challenge failure consequences, shared HUD and scripted input drills. See [verification](verification/2026-12-05-btm-025.md).

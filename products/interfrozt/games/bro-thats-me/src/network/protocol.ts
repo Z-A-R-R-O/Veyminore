@@ -61,11 +61,12 @@ export type PublicBro = Pick<
   > | null;
 };
 
-export type PublicEffect =
+export type PublicEffect = { tick: number } & (
   | { seq: number; kind: "hit"; data: Hit }
   | { seq: number; kind: "death"; data: Elimination }
   | { seq: number; kind: "power"; data: Omit<PowerEvent, "nonce"> }
-  | { seq: number; kind: "slip"; data: SlipEvent };
+  | { seq: number; kind: "slip"; data: SlipEvent }
+);
 
 export type Snapshot = {
   tick: number;
