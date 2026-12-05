@@ -20,4 +20,4 @@ All risks provisional, unresolved, owners unassigned. Escalate high risks before
 | R14 | XP farming/duplicate award | Medium | Server receipts/idempotency, no prototype economy T27 |
 | R15 | Low-end device heat/input | Medium | Simple art, caps, physical test T22 |
 | R16 | AI scope creep / AROWGO regression | Medium | Isolated workspace, small tasks, actual checks |
-| R17 | Crash/disconnect loses match | Medium | Explicit abort, rejoin, drain, rollback T18/T25 |
+| R17 | Crash/disconnect loses match | Medium | BTM-006 verifies lobby migration and active-room reconnect. Crash recovery, production drain and rollback remain open T18/T25 |

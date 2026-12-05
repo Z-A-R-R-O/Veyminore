@@ -448,3 +448,83 @@ button:focus-visible {
   margin: 0.25rem 0;
   padding-left: 1.25rem;
 }
+
+.private-lobby {
+  padding: 0.45rem 0.6rem;
+  border: 2px solid #252235;
+  border-radius: 0.7rem;
+  background: #fff5dd;
+  color: #252235;
+  box-shadow: 0 3px #252235;
+  max-height: 54dvh;
+  overflow: auto;
+  text-align: left;
+}
+.private-lobby form,
+.private-lobby select,
+.private-lobby input {
+  font: inherit;
+}
+.private-lobby form,
+.lobby-settings,
+.code-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block: 0.22rem;
+}
+.private-lobby input {
+  width: 6.5ch;
+  letter-spacing: 0.06em;
+}
+.private-lobby button {
+  margin: 0.12rem 0.14rem 0.12rem 0;
+}
+.code-strip strong {
+  font-size: 1.3em;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+.private-roster {
+  list-style: none;
+  margin: 0.2rem 0;
+  padding: 0;
+}
+.lobby-chip {
+  display: inline-block;
+  margin-inline-end: 0.35rem;
+  width: 0.78em;
+  height: 0.78em;
+  border: 1px solid #252235;
+  border-radius: 0.24em;
+}
+.color-0 {
+  background: #fabd49;
+}
+.color-1 {
+  background: #91d78f;
+}
+.color-2 {
+  background: #f88d9b;
+}
+.color-3 {
+  background: #9aabfa;
+}
+.lobby-settings label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.room[data-private="true"] header h1 {
+  font-size: 4.5cqw;
+}
+.private-lobby select,
+.private-lobby input {
+  color-scheme: light;
+  color: #252235;
+  background: #fffcf1;
+  border: 1px solid #766a5c;
+  border-radius: 0.26rem;
+}

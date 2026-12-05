@@ -1,3 +1,5 @@
+import { PrivateLobby } from "./ui/private-lobby";
+import type { Lobby } from "./network/lobby";
 import { VoicePanel } from "./voice/panel";
 import { NetworkSandbox, type Connection } from "./network/client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -30,10 +32,15 @@ function App() {
     phase: "idle",
     message: "Offline",
   });
-  const [network] = useState(() =>
-    new URLSearchParams(location.search).has("network") ||
+  const query = new URLSearchParams(location.search);
+  const privateRoom =
+    query.has("rooms") ||
     (import.meta.env.VITE_BTM_ANDROID_NETWORK === "1" &&
-      !new URLSearchParams(location.search).has("local"))
+      !query.has("local") &&
+      !query.has("network"));
+  const [lobby, setLobby] = useState<Lobby | null>(null);
+  const [network] = useState(() =>
+    query.has("network") || privateRoom
       ? new NetworkSandbox((status) => {
           controls.clear();
           if (status.id !== undefined) {
@@ -41,7 +48,7 @@ function App() {
             setSelected(status.id);
           }
           setConnection(status);
-        })
+        }, setLobby)
       : undefined,
   );
   const [drill, setDrill] = useState<Drill>(() => {
@@ -79,6 +86,7 @@ function App() {
         event.metaKey ||
         event.altKey ||
         event.target instanceof HTMLSelectElement ||
+        event.target instanceof HTMLInputElement ||
         (event.target instanceof Element &&
           event.target.closest(".voice-panel"))
       )
@@ -161,6 +169,7 @@ function App() {
   return (
     <main
       className="room"
+      data-private={privateRoom}
       aria-labelledby="game-title"
       data-blackout={
         hud.disaster?.id === "C01" && hud.disaster.phase === "ACTIVE"
@@ -180,7 +189,21 @@ function App() {
         <p className="room-label">
           THE BOX <span>·</span> {network ? "NETWORK ROOM" : "LOCAL ROOM"}
         </p>
-        {network ? (
+        {network && privateRoom ? (
+          <div className="network-tools">
+            <PrivateLobby
+              network={network}
+              connection={connection}
+              lobby={lobby}
+            />
+            {connection.phase === "connected" && (
+              <VoicePanel
+                key={network.color(connection.id ?? 0)}
+                network={network}
+              />
+            )}
+          </div>
+        ) : network ? (
           <div className="network-tools">
             <p aria-label="Network status">{connection.message}</p>
             {connection.id !== undefined && (
@@ -237,8 +260,8 @@ function App() {
               </button>
             </div>
 
-            <a className="network-link" href="?network">
-              Network sandbox
+            <a className="network-link" href="?rooms">
+              Private rooms
             </a>
           </>
         )}

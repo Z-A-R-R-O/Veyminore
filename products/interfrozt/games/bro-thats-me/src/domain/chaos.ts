@@ -1,3 +1,4 @@
+import { room } from "./room";
 import { applyImpulse, type CombatTuning } from "./combat";
 import type { Bro, Lava, MovementTuning, Sandbox } from "./movement";
 import type { PowerId } from "./power-catalog";
@@ -174,12 +175,21 @@ export function blockStates(
   return states;
 }
 
-export function arenaTerrain(chaos: ChaosState, baseLava: readonly Lava[]) {
+export function arenaTerrain(
+  chaos: ChaosState,
+  baseLava: readonly Lava[],
+  lobby = false,
+) {
   const states = blockStates(chaos);
   const dynamic = blockIds.filter((id) => states[id] === "LAVA");
   return {
     states,
-    surfaces: collisionSurfaces(states),
+    surfaces: lobby
+      ? [
+          ...room.surfaces.slice(2),
+          { x: 0, y: 448, width: room.width, height: 42 },
+        ]
+      : collisionSurfaces(states),
     lava: dynamic.length
       ? [
           ...baseLava,

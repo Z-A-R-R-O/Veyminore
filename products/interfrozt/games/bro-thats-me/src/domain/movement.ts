@@ -93,6 +93,7 @@ export type Sandbox = {
   seed: number;
   bros: Bro[];
   lava: readonly Lava[];
+  lobby?: boolean;
   mode: "cooperative" | "sparring";
   phase: "playing" | "defeat";
   hits: readonly Hit[];
@@ -470,7 +471,7 @@ export function stepSandbox(
     tuning,
     chaosRules,
   );
-  const arena = arenaTerrain(chaos, state.lava);
+  const arena = arenaTerrain(chaos, state.lava, state.lobby);
   const powers = clonePowers(state.powers);
   if (restored) {
     const block = mutableBlocks[restored];
@@ -510,9 +511,11 @@ export function stepSandbox(
     undefined,
     arena.surfaces,
   );
-  const eliminations = eliminate(bros, arena.lava, tuning);
+  const eliminations = state.lobby ? [] : eliminate(bros, arena.lava, tuning);
   const phase =
-    state.mode === "cooperative" && bros.every(({ life }) => life === "GHOST")
+    !state.lobby &&
+    state.mode === "cooperative" &&
+    bros.every(({ life }) => life === "GHOST")
       ? "defeat"
       : "playing";
   if (phase === "defeat") {

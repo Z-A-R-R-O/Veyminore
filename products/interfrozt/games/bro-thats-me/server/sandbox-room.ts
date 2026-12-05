@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Room, ServerError, type Client } from "@colyseus/core";
+import { Room, ServerError, CloseCode, type Client } from "@colyseus/core";
 import {
   createSandbox,
   neutralIntent,
@@ -15,6 +15,13 @@ import type {
   Snapshot,
 } from "../src/network/protocol";
 
+import {
+  colors,
+  roomProtocol,
+  validLobbyAction,
+  type Lobby,
+} from "../src/network/lobby";
+import type { PrivateRooms } from "./private-rooms";
 import type { VoiceIdentity, VoiceService } from "./voice";
 
 const frameMs = 1000 / 30;
@@ -24,6 +31,10 @@ type Seat = {
   client: Client | null;
   input: IntentBuffer;
   until: number;
+  color: number;
+  ready: boolean;
+  order: number;
+  actionWindow?: { since: number; count: number };
   voice?: VoiceIdentity;
   voiceActivation?: Promise<void>;
   voiceRequestedAt?: number;
@@ -33,6 +44,11 @@ export type SandboxOptions = {
   initial?: () => Sandbox;
   reservationMs?: number;
   voice?: VoiceService;
+  code?: string;
+  privateRooms?: PrivateRooms;
+  countdownTicks?: number;
+  loadingTicks?: number;
+  emptyMs?: number;
 };
 
 export class SandboxRoom extends Room {
@@ -40,6 +56,16 @@ export class SandboxRoom extends Room {
   autoDispose = false;
   patchRate = null;
   readonly measurements: number[] = [];
+  private lobby?: Lobby;
+  private registry?: PrivateRooms;
+  private freshMatch?: () => Sandbox;
+  private connectedOrder = 0;
+  private deadline = 0;
+  private matchRoster: number[] = [];
+  private emptySince: number | null = null;
+  private countdownTicks = 150;
+  private loadingTicks = 30;
+  private emptyMs = 30_000;
   private simulation!: Sandbox;
   private seats: (Seat | null)[] = [null, null, null, null];
   private retired = new Set<number>();
@@ -53,9 +79,38 @@ export class SandboxRoom extends Room {
   private initial!: Sandbox["bros"];
 
   onCreate(options: SandboxOptions) {
-    this.simulation =
-      options.initial?.() ??
-      createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true });
+    this.freshMatch =
+      options.initial ??
+      (() =>
+        createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true }));
+    this.simulation = this.freshMatch();
+    if (options.privateRooms && options.code) {
+      void this.setPrivate(true);
+      this.registry = options.privateRooms;
+      this.registry.admissions.set(this.roomId, (resume) =>
+        this.checkAdmission(resume),
+      );
+      this.lobby = {
+        code: options.code,
+        phase: "LOBBY",
+        host: null,
+        mode: "cooperative",
+        difficulty: "normal",
+        remaining: null,
+        roster: [],
+      };
+      this.emptySince = performance.now();
+      this.countdownTicks = options.countdownTicks ?? this.countdownTicks;
+      this.loadingTicks = options.loadingTicks ?? this.loadingTicks;
+      this.emptyMs = options.emptyMs ?? this.emptyMs;
+      this.simulation = {
+        ...createSandbox(0, { lava: [], powersEnabled: false }),
+        lobby: true,
+      };
+      this.onMessage("lobby-action", (client, action: unknown) =>
+        this.changeLobby(client, action),
+      );
+    }
     this.initial = this.simulation.bros.map((bro) => ({
       ...bro,
       fighter: { ...bro.fighter },
@@ -108,11 +163,39 @@ export class SandboxRoom extends Room {
     }, frameMs);
   }
 
+  private checkAdmission(resume: unknown) {
+    const now = performance.now();
+    if (resume !== undefined) {
+      if (
+        typeof resume !== "string" ||
+        !/^[a-f0-9]{48}$/.test(resume) ||
+        !this.seats.some(
+          (seat) =>
+            seat &&
+            !seat.client &&
+            seat.until > now &&
+            seat.credential === resume,
+        )
+      )
+        throw new ServerError(4210, "Reservation unavailable");
+      return;
+    }
+    if (this.lobby?.phase === "LOADING" || this.lobby?.phase === "PLAYING")
+      throw new ServerError(4211, "Match already started");
+    if (this.seats.every((seat) => seat && (seat.client || seat.until > now)))
+      throw new ServerError(4211, "Room full");
+  }
+
   onJoin(client: Client, options: unknown) {
     const resume =
       typeof options === "object" && options !== null
         ? (options as { resume?: unknown }).resume
         : undefined;
+    const access = options as { version?: unknown } | undefined;
+    if (this.lobby && access?.version !== roomProtocol)
+      throw new ServerError(4210, "Incompatible room protocol");
+    if (this.lobby && client.auth?.privateRoom !== this.roomId)
+      throw new ServerError(4210, "Room invitation required");
     const now = performance.now();
     this.expire(now);
     let id: number;
@@ -133,29 +216,44 @@ export class SandboxRoom extends Room {
       seat.credential = randomBytes(24).toString("hex");
       seat.input = new IntentBuffer(seat.input.epoch + 1);
       seat.until = 0;
+      seat.order = ++this.connectedOrder;
     } else {
+      if (this.lobby) {
+        if (this.lobby.phase === "LOADING" || this.lobby.phase === "PLAYING")
+          throw new ServerError(4211, "Match already started");
+      }
       if (this.simulation.phase === "defeat")
         throw new ServerError(4211, "Sandbox session ended");
       id = this.seats.findIndex(
         (entry, index) => !entry && !this.retired.has(index),
       );
-      if (id < 0) throw new ServerError(4211, "Sandbox full");
-      const initial = this.initial[id];
-      if (
-        this.running &&
-        this.simulation.bros.some(
+      if (id < 0)
+        throw new ServerError(4211, this.lobby ? "Room full" : "Sandbox full");
+      const available = (spawn: Sandbox["bros"][number]) =>
+        !this.simulation.bros.some(
           (bro) =>
             bro.life === "ALIVE" &&
-            Math.abs(bro.x - initial.x) < 54 &&
-            Math.abs(bro.feet - initial.feet) < 74,
-        )
-      )
+            Math.abs(bro.x - spawn.x) < 54 &&
+            Math.abs(bro.feet - spawn.feet) < 74,
+        );
+      const initial = this.lobby
+        ? [this.initial[id], ...this.initial].find(available)
+        : this.initial[id];
+      if (!initial || (!this.lobby && this.running && !available(initial)))
         throw new ServerError(4211, "Spawn occupied. Try again.");
       seat = {
         credential: randomBytes(24).toString("hex"),
         client,
         input: new IntentBuffer(1),
         until: 0,
+        color: this.lobby
+          ? colors.findIndex(
+              (_, index) =>
+                !this.seats.some((member) => member?.color === index),
+            )
+          : id,
+        ready: false,
+        order: ++this.connectedOrder,
       };
       this.seats[id] = seat;
       this.simulation.bros[id] = {
@@ -163,7 +261,15 @@ export class SandboxRoom extends Room {
         fighter: { ...initial.fighter },
       };
     }
-    this.running ||= this.seats.filter((entry) => entry?.client).length >= 2;
+    if (this.lobby) {
+      this.emptySince = null;
+      this.registry?.open(this.lobby.code, this.roomId);
+      this.updateHost();
+      this.reconcileCountdown();
+    }
+    this.running ||=
+      Boolean(this.lobby) ||
+      this.seats.filter((entry) => entry?.client).length >= 2;
     const session: Session = {
       id,
       epoch: seat.input.epoch,
@@ -173,13 +279,22 @@ export class SandboxRoom extends Room {
     this.publish(client);
   }
 
-  onLeave(client: Client) {
+  onLeave(client: Client, code?: number) {
     const seat = this.seats.find((entry) => entry?.client === client);
     if (!seat) return;
     this.releaseVoice(seat);
     seat.input.release();
     seat.client = null;
-    seat.until = performance.now() + this.grace;
+    const now = performance.now();
+    seat.until =
+      this.lobby && code === CloseCode.CONSENTED ? now : now + this.grace;
+    seat.ready = false;
+    if (this.lobby) {
+      this.expire(now);
+      if (!this.seats.some((entry) => entry?.client)) this.emptySince = now;
+      this.updateHost();
+      this.reconcileCountdown();
+    }
   }
 
   private async issueVoice(client: Client, request: number) {
@@ -200,7 +315,7 @@ export class SandboxRoom extends Room {
     const member = {
       room: `btm-${this.roomId}`,
       identity: `bro-${id}-${randomBytes(12).toString("hex")}`,
-      name: ["Gold", "Green", "Pink", "Blue"][id],
+      name: colors[seat.color],
     };
     seat.voice = member;
     seat.voiceActivation = undefined;
@@ -249,6 +364,7 @@ export class SandboxRoom extends Room {
   }
 
   onDispose() {
+    if (this.lobby) this.registry?.drop(this.lobby.code, this.roomId);
     for (const seat of this.seats) if (seat) this.releaseVoice(seat);
   }
 
@@ -256,7 +372,7 @@ export class SandboxRoom extends Room {
     for (const [id, seat] of this.seats.entries()) {
       if (!seat || seat.client || seat.until > now) continue;
       this.seats[id] = null;
-      this.retired.add(id);
+      if (!this.lobby || this.lobby.phase === "PLAYING") this.retired.add(id);
       this.simulation.bros[id] = {
         ...this.simulation.bros[id],
         life: "GHOST",
@@ -273,10 +389,105 @@ export class SandboxRoom extends Room {
     }
   }
 
+  private updateHost() {
+    const lobby = this.lobby!;
+    if (lobby.host !== null && this.seats[lobby.host]?.client) return;
+    const connected = this.seats.flatMap((seat, id) =>
+      seat?.client ? [{ id, order: seat.order }] : [],
+    );
+    lobby.host = connected.sort((a, b) => a.order - b.order)[0]?.id ?? null;
+  }
+
+  private changeLobby(client: Client, action: unknown) {
+    const lobby = this.lobby!;
+    const id = this.seats.findIndex((entry) => entry?.client === client);
+    const seat = this.seats[id];
+    if (!seat || !validLobbyAction(action)) return;
+    const now = performance.now();
+    if (!seat.actionWindow || now - seat.actionWindow.since >= 1000)
+      seat.actionWindow = { since: now, count: 0 };
+    if (++seat.actionWindow.count > 12) return;
+    if (
+      lobby.phase === "PLAYING" ||
+      (lobby.phase === "LOADING" && action.type !== "ready")
+    )
+      return;
+    if (action.type === "ready") seat.ready = action.value;
+    else if (action.type === "color") {
+      if (
+        seat.color !== action.value &&
+        !this.seats.some((entry) => entry?.color === action.value)
+      ) {
+        this.releaseVoice(seat);
+        seat.color = action.value;
+      }
+    } else if (lobby.host === id && lobby[action.type] !== action.value) {
+      if (action.type === "mode") lobby.mode = action.value;
+      else lobby.difficulty = action.value;
+      for (const entry of this.seats) if (entry) entry.ready = false;
+    }
+    this.reconcileCountdown();
+  }
+
+  private reconcileCountdown() {
+    const lobby = this.lobby!;
+    if (lobby.phase === "PLAYING") return;
+    const roster = this.seats.flatMap((seat, id) => (seat?.client ? [id] : []));
+    if (
+      roster.length < 2 ||
+      roster.some((id) => !this.seats[id]?.ready) ||
+      (lobby.phase === "LOADING" && roster.length !== this.matchRoster.length)
+    ) {
+      lobby.phase = "LOBBY";
+      this.matchRoster = [];
+      this.deadline = 0;
+      return;
+    }
+    if (lobby.phase === "LOBBY") {
+      lobby.phase = "READY_COUNTDOWN";
+      this.deadline = this.clockTick + this.countdownTicks;
+    } else if (
+      this.clockTick >= this.deadline &&
+      lobby.phase === "READY_COUNTDOWN"
+    ) {
+      lobby.phase = "LOADING";
+      this.matchRoster = roster;
+      this.deadline = this.clockTick + this.loadingTicks;
+    } else if (this.clockTick >= this.deadline && lobby.phase === "LOADING") {
+      lobby.phase = "PLAYING";
+      this.deadline = 0;
+      for (const [id, seat] of this.seats.entries()) {
+        if (!this.matchRoster.includes(id)) {
+          if (seat) this.releaseVoice(seat);
+          this.seats[id] = null;
+        } else seat?.input.release();
+      }
+      this.simulation = { ...this.freshMatch!(), mode: lobby.mode };
+      this.simulation.bros = this.simulation.bros.map((bro, id) => ({
+        ...bro,
+        life: this.matchRoster.includes(id) ? "ALIVE" : "GHOST",
+        fighter: { ...bro.fighter, team: lobby.mode === "sparring" ? id : 0 },
+      }));
+      this.effects = [];
+    }
+  }
+
   private updateRoom() {
     const start = performance.now();
     this.clockTick++;
     this.expire(start);
+    if (this.lobby) {
+      if (
+        this.emptySince !== null &&
+        start - this.emptySince >= Math.max(this.emptyMs, this.grace)
+      ) {
+        this.registry?.drop(this.lobby.code, this.roomId);
+        this.emptySince = null;
+        void this.disconnect();
+        return;
+      }
+      this.reconcileCountdown();
+    }
     if (this.running && this.simulation.phase === "playing") {
       for (let sub = 0; sub < 4; sub++) {
         const intents = this.seats.map((seat) =>
@@ -328,6 +539,12 @@ export class SandboxRoom extends Room {
   private publish(only?: Client) {
     const state = this.simulation;
     const snapshot: Snapshot = {
+      ...(this.lobby
+        ? {
+            lobby: this.lobby.phase !== "PLAYING",
+            round: this.lobby.phase === "PLAYING" ? 1 : 0,
+          }
+        : {}),
       tick: state.tick,
       clock: this.clockTick,
       phase: state.phase,
@@ -375,6 +592,28 @@ export class SandboxRoom extends Room {
       deferred: state.powers.deferred,
       effects: this.effects,
     };
+    if (this.lobby) {
+      const lobby = {
+        ...this.lobby,
+        remaining: this.deadline
+          ? Math.max(0, Math.ceil((this.deadline - this.clockTick) / 30))
+          : null,
+        roster: this.seats.flatMap((seat, id) =>
+          seat
+            ? [
+                {
+                  id,
+                  color: seat.color,
+                  connected: !!seat.client,
+                  ready: seat.ready,
+                },
+              ]
+            : [],
+        ),
+      };
+      if (only) only.send("lobby", lobby);
+      else this.broadcast("lobby", lobby);
+    }
     if (only) only.send("world", snapshot);
     else this.broadcast("world", snapshot);
 

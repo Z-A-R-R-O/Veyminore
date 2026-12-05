@@ -1,3 +1,4 @@
+import { roomProtocol, type Lobby, type LobbyAction } from "./lobby";
 import type { VoiceAccess } from "../voice/protocol";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Intent } from "../domain/movement";
@@ -41,23 +42,80 @@ export class NetworkSandbox {
   };
   present = [false, false, false, false];
 
-  constructor(private onStatus: (status: Connection) => void) {}
+  private readonly saved = "btm-private-session";
+  lobby: Lobby | null = null;
 
-  async connect() {
+  constructor(
+    private onStatus: (status: Connection) => void,
+    private onLobby?: (lobby: Lobby | null) => void,
+  ) {}
+
+  get canResume() {
+    return sessionStorage.getItem(this.saved) !== null;
+  }
+
+  color(id: number) {
+    return this.lobby?.roster.find((entry) => entry.id === id)?.color ?? id;
+  }
+
+  lobbyAction(action: LobbyAction) {
+    this.room?.send("lobby-action", action);
+  }
+
+  async connect(
+    action: "sandbox" | "create" | "join" | "resume" = "sandbox",
+    code = "",
+  ) {
     if (this.connecting || this.room) return;
     this.connecting = true;
     const attempt = ++this.attempt;
     this.onStatus({ phase: "connecting", message: "Connecting…" });
     try {
       const endpoint = new URL("/net", location.origin);
-      const response = await fetch(`${endpoint}/sandbox`);
-      if (!response.ok) throw new Error("Network sandbox unavailable");
-      const { roomId } = (await response.json()) as { roomId: string };
+      const privateRoom = action !== "sandbox";
+      let roomId: string;
+      let ticket: string | undefined;
+      let resume: string | undefined;
+      if (action === "resume") {
+        const saved = sessionStorage.getItem(this.saved);
+        if (!saved) throw new Error("No room reservation");
+        ({ roomId, resume } = JSON.parse(saved) as {
+          roomId: string;
+          resume: string;
+        });
+      } else {
+        const path =
+          action === "sandbox"
+            ? "/sandbox"
+            : action === "create"
+              ? "/private"
+              : `/private/${encodeURIComponent(code)}`;
+        const response = await fetch(
+          `${endpoint}${path}`,
+          privateRoom
+            ? { method: "POST", headers: { "X-BTM-Protocol": roomProtocol } }
+            : undefined,
+        );
+        if (!response.ok) {
+          if (!privateRoom) throw new Error("Network sandbox unavailable");
+          const error = (await response.json()) as { message?: string };
+          throw new Error(error.message ?? "Room unavailable");
+        }
+        ({ roomId, ticket } = (await response.json()) as {
+          roomId: string;
+          ticket?: string;
+        });
+        if (!privateRoom)
+          resume = sessionStorage.getItem(`btm-network:${roomId}`) ?? undefined;
+      }
       const key = `btm-network:${roomId}`;
-      const resume = sessionStorage.getItem(key);
       const room = await new Client(endpoint.href).joinById(
         roomId,
-        resume ? { resume } : {},
+        privateRoom
+          ? { version: roomProtocol, ...(resume ? { resume } : { ticket }) }
+          : resume
+            ? { resume }
+            : {},
       );
       if (attempt !== this.attempt) {
         await room.leave();
@@ -86,12 +144,23 @@ export class NetworkSandbox {
       room.onMessage<Session>("session", (session) => {
         if (room !== this.room) return;
         this.session = session;
-        sessionStorage.setItem(key, session.credential);
+        if (privateRoom)
+          sessionStorage.setItem(
+            this.saved,
+            JSON.stringify({ roomId, resume: session.credential }),
+          );
+        else sessionStorage.setItem(key, session.credential);
         this.onStatus({
           phase: "connected",
           id: session.id,
           message: "Connected",
         });
+      });
+      room.onMessage<Lobby>("lobby", (lobby) => {
+        if (room !== this.room) return;
+        if (JSON.stringify(lobby) === JSON.stringify(this.lobby)) return;
+        this.lobby = lobby;
+        this.onLobby?.(lobby);
       });
       room.onMessage<Snapshot>("world", (world) => {
         if (
@@ -99,6 +168,14 @@ export class NetworkSandbox {
           world.clock < (this.history.at(-1)?.world.clock ?? 0)
         )
           return;
+        if (
+          this.history.length &&
+          this.history.at(-1)?.world.round !== world.round
+        ) {
+          this.history = [];
+          this.pending = [];
+          this.displayed = null;
+        }
         this.history.push({ world, received: performance.now() });
         this.history = this.history.slice(-12);
         this.present = world.bros.map(Boolean);
@@ -150,6 +227,18 @@ export class NetworkSandbox {
     } finally {
       this.connecting = false;
     }
+  }
+
+  leavePrivate() {
+    sessionStorage.removeItem(this.saved);
+    this.disconnect();
+    this.lobby = null;
+    this.history = [];
+    this.owner = null;
+    this.session = null;
+    this.present = [false, false, false, false];
+    this.onLobby?.(null);
+    this.onStatus({ phase: "idle", message: "Choose a room" });
   }
 
   disconnect() {

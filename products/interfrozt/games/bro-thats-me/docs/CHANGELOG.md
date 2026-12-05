@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-006 checkpoint — 2026-12-05
+
+Added invite-only rooms, host settings and migration, a playable safe lobby, ready countdown and one authoritative match transition. Existing reconnect and optional room-scoped voice extend to private rooms. [Verification](verification/2026-12-05-btm-006.md)
+
 ## BTM-004 checkpoint — 2026-12-05
 
 Added optional squad voice, connection-scoped LiveKit authorization, mic consent, playback controls, lifecycle cleanup and an Android preparation script. Added a shared jump cue for players without a mic. Physical audio remains pending. [Verification](verification/2026-12-05-btm-004.md)

@@ -1,12 +1,19 @@
+import { roomProtocol } from "../src/network/lobby";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Server, matchMaker } from "@colyseus/core";
+import {
+  Server,
+  ServerError,
+  matchMaker,
+  type AuthContext,
+} from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
+import { PrivateRooms } from "./private-rooms";
 import { SandboxRoom, type SandboxOptions } from "./sandbox-room";
 
 export async function startServer(
   port: number,
   host = "127.0.0.1",
-  options: SandboxOptions = {},
+  options: SandboxOptions & { codeSource?: () => string } = {},
 ) {
   matchMaker.controller.exposedMethods = ["joinById"];
   matchMaker.controller.standardHttpStatus = true;
@@ -33,6 +40,7 @@ export async function startServer(
     },
   });
   let roomId = "";
+  const privateRooms = new PrivateRooms(options.codeSource);
   const server = new Server({
     transport,
     greet: false,
@@ -46,6 +54,16 @@ export async function startServer(
         }
         next();
       });
+      app.post("/private", (req: IncomingMessage, res: ServerResponse) =>
+        privateRooms.handle(req, res),
+      );
+      app.post(
+        "/private/:code",
+        (
+          req: IncomingMessage & { params: { code: string } },
+          res: ServerResponse,
+        ) => privateRooms.handle(req, res, req.params.code),
+      );
       app.get("/sandbox", (_req: IncomingMessage, res: ServerResponse) =>
         res
           .writeHead(200, {
@@ -57,6 +75,35 @@ export async function startServer(
     },
   });
   server.define("sandbox", SandboxRoom, options);
+  class PrivateRoom extends SandboxRoom {
+    static async onAuth(_token: string, value: unknown, context: AuthContext) {
+      const req = context.req;
+      const target =
+        req instanceof Request
+          ? new URL(req.url).pathname.split("/").at(-1)
+          : undefined;
+      const access = value as {
+        version?: unknown;
+        resume?: unknown;
+        ticket?: unknown;
+      } | null;
+      if (access?.version !== roomProtocol)
+        throw new ServerError(4210, "Incompatible room protocol");
+      const admission = target && privateRooms.admissions.get(target);
+      if (!target || !admission)
+        throw new ServerError(4210, "Room unavailable");
+      if (
+        access.resume === undefined &&
+        !privateRooms.validTicket(target, access.ticket)
+      )
+        throw new ServerError(4210, "Room invitation required");
+      admission(access.resume);
+      if (access.resume === undefined)
+        privateRooms.consume(target, access.ticket);
+      return { privateRoom: target };
+    }
+  }
+  server.define("private", PrivateRoom, { ...options, privateRooms });
   await server.listen(port, host);
   roomId = (await matchMaker.createRoom("sandbox", {})).roomId;
   return { server, roomId };

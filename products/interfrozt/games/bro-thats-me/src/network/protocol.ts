@@ -71,6 +71,8 @@ export type PublicEffect = { tick: number } & (
 export type Snapshot = {
   tick: number;
   clock: number;
+  lobby?: boolean;
+  round?: number;
   bros: (PublicBro | null)[];
   phase: Sandbox["phase"];
   chaos: Pick<ChaosState, "event" | "abandoned">;

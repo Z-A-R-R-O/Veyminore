@@ -11,6 +11,7 @@ import type { Input, Owner, Snapshot } from "./protocol";
 export function frameState(world: Snapshot, owner: Owner | null) {
   const state = createSandbox(0, { lava: world.lava, powersEnabled: false });
   state.tick = world.tick;
+  state.lobby = world.lobby;
   state.phase = world.phase;
   state.chaos.event = world.chaos.event;
   state.chaos.abandoned = world.chaos.abandoned;
@@ -58,7 +59,7 @@ export function sampleLocal(
   steps: number,
 ) {
   const predicted = state.bros.map((bro) => ({ ...bro }));
-  const { surfaces } = arenaTerrain(state.chaos, state.lava);
+  const { surfaces } = arenaTerrain(state.chaos, state.lava, state.lobby);
   const edges = pending.filter((entry) => entry.jump && entry.seq > owner.ack);
   for (let i = 0; i < steps; i++) {
     const jump = i % 2 === 0 && i / 2 < edges.length;

@@ -21,8 +21,8 @@ BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local comba
 | T15 | Unit | Multi-hit enemy, attack telegraph, trap death attribution, spawn caps |
 | T16 | Unit | P09/C08 rare revive safe location, no post-wipe revive, one life restored |
 | T17 | Unit | M01 survival, M02 last-standing/tie/timeout, immutable terminal, no stage transition |
-| T18 | Integration | Sandbox join 2/3/4, fifth rejection and reconnect/expiry passed. Host migration and full ready/leave lifecycle pending |
-| T19 | Integration | Sandbox malformed/oversized payload, stale epoch, nonce replay, forged identity, flood, unauthorized reconnect and cross-room isolation checks passed |
+| T18 | Integration | Sandbox join 2/3/4, fifth rejection and reconnect/expiry passed. BTM-006 private-room host migration, ready countdown, cancellation, intentional leave and empty expiry verified. Full rematch lifecycle pending |
+| T19 | Integration | Sandbox malformed/oversized payload, stale epoch, nonce replay, forged identity, flood, unauthorized reconnect and cross-room isolation checks passed. BTM-006 adds invitation replay, room-scoped credentials, version gating, host authorization and creation/lookup limits |
 | T20 | Network | Baseline and 50/100/200 ms RTT with 30 ms jitter spread in the 100/200 ms cases passed for the measured relay trace. Native TCP packet loss and the full per-condition interaction matrix pending |
 | T21 | E2E | Home→lobby→objective→results→rematch; no forced start, reset all match state |
 | T22 | Device | Android Capacitor debug APK and manifest checked. Physical multitouch, safe areas, frame pacing, heat and permission/background behavior pending |

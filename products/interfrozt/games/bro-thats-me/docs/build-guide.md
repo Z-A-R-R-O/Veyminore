@@ -107,3 +107,23 @@ Use two phones first, then four. Record device model, Android and System WebView
 - Background and resume, receive an audio interruption, revoke mic permission, and interrupt the network. Verify track release and that reconnect stays mic off until explicit consent.
 - Choose Leave voice, then try Disconnect from the game separately. Confirm the peer loses the departing audio and the game reconnect preserves the avatar. Verify an expired/revoked credential cannot recover voice access and an unrelated game room receives no audio.
 - Repeat with four devices and three distinct network paths if available. Time ten opt-in attempts and ten reconnects. For latency, use a consented external timing trace with a non-speech click and measure sender vs receiver times on the same instrument. Count dropouts during a fixed interval, collect packet/byte deltas and compare game frame timing with voice off/on. Do not retain conversation audio or credentials.
+
+## BTM-006 private rooms
+
+From the Veyminore root, start the existing server and client in separate terminals.
+
+```sh
+pnpm --filter @veyminore/bro-thats-me install --frozen-lockfile
+pnpm --filter @veyminore/bro-thats-me server:dev
+pnpm --filter @veyminore/bro-thats-me dev --port 4173
+```
+
+Open `http://127.0.0.1:4173/?rooms` in independent browser profiles. Create Room in one profile and enter its six-character code in each guest profile. Choose a color and ready up to start. Use Reconnect after network loss during the reservation window. Leave Room relinquishes membership. Local play is available at `?local` and the earlier network proof at `?network`. Voice is optional and uses the existing environment setup.
+
+```sh
+pnpm --filter @veyminore/bro-thats-me test:network
+pnpm --filter @veyminore/bro-thats-me build
+BTM_PORT=2669 BTM_NETWORK_E2E=1 pnpm --filter @veyminore/bro-thats-me test:e2e private-rooms.spec.ts
+```
+
+Run on loopback or a restricted development host. See the [conditional scope](decisions/0010-conditional-private-room-prototype.md) and [verification](verification/2026-12-05-btm-006.md).

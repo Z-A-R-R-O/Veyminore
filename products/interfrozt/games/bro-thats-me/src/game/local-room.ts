@@ -332,8 +332,16 @@ class LocalRoom extends Phaser.Scene {
   }
 
   private paintTerrain() {
-    const terrain = arenaTerrain(this.state.chaos, this.state.lava);
-    const key = JSON.stringify([terrain.states, terrain.lava]);
+    const terrain = arenaTerrain(
+      this.state.chaos,
+      this.state.lava,
+      this.state.lobby,
+    );
+    const key = JSON.stringify([
+      this.state.lobby,
+      terrain.states,
+      terrain.lava,
+    ]);
     if (key === this.terrainKey) return;
     this.terrainKey = key;
     const art = this.arenaArt.clear();
@@ -597,7 +605,7 @@ class LocalRoom extends Phaser.Scene {
       graphic.setVisible(!this.network || this.network.present[id]);
       drawBro(
         graphic,
-        room.cast[id],
+        room.cast[this.network?.color(id) ?? id],
         bro,
         gait,
         stretch,
