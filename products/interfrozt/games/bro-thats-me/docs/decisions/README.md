@@ -1,0 +1,15 @@
+# Decision register
+
+User-selected product direction is not an implementation pass. Historical ADRs preserved; latest applicable decision and DESIGN-BASELINE prevail.
+
+| ADR | Status |
+|---|---|
+| [0001 Workspace/stack](0001-workspace-and-stack.md) | Provisional |
+| [0002 Authority](0002-authoritative-simulation.md) | Provisional |
+| [0003 Old level safety](0003-chaos-and-level-safety.md) | Superseded by 0008 |
+| [0004 Private voice](0004-private-voice.md) | Provisional |
+| [0005 Old MVP](0005-mvp-boundary.md) | Superseded by 0006/0009 |
+| [0006 Match loop/one life](0006-session-and-one-life.md) | User-selected direction |
+| [0007 Private compulsory powers](0007-compulsory-private-powers.md) | User-selected direction |
+| [0008 Map disasters/challenges](0008-map-chaos-and-challenges.md) | User-selected direction; safety provisional |
+| [0009 Prototype/XP/ads](0009-prototype-and-progression.md) | User-selected direction; scope provisional |

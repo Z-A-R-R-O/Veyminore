@@ -1,0 +1,7 @@
+{
+  "name": "bro-thats-me",
+  "type": "product",
+  "status": "planned",
+  "owner": "veyminore",
+  "stack": ["typescript", "react", "phaser", "vite", "capacitor"]
+}

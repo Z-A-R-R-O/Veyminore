@@ -1,0 +1,15 @@
+# Current game state — 2026-12-05
+
+The Box is a fixed-screen local chaos sandbox. Movement, combat, powers, terrain, hazards and challenges run on the same 120 Hz simulation. One character is controlled at a time.
+
+| Area | Current behavior |
+|---|---|
+| Movement and combat | Swept collision, pushing, stack carry, directional energy punches and teammate double stun |
+| Personal powers | Four compulsory powers with seeded unique batches, owner-only local projection and automatic expiry |
+| Arena disasters | Free play selects Lights Out, Floor Betrayal or Floor Lottery every 25 seconds when eligible. Warnings precede darkness, collider removal and lethal lava |
+| Mutable terrain | Two authored floor tiles. Floor Betrayal waits for clearance before restoring. If clearance times out, the tile stays open for the session |
+| Everybody Jump | The local developer drill feeds player input into the same jump solver used by the controls. The bomb defuses when all captured living participants make qualifying jumps within 500 ms |
+| One heart | Gap and lava deaths produce controllable ghosts. Co-op wipe cancels events and clears power effects |
+| Developer tools | Reproducible scenarios for all four events, reset, failure consequences and interaction with personal powers |
+
+See [controls and drills](../README.md#play-the-local-sandbox), [disaster implementation](specs/chaos-engine.md#btm-025-local-implementation), and [verification](verification/2026-12-05-btm-025.md). Four-player sparring still defers its power batch because Group Hug is co-op only. Network integration, physical-device testing and group playtests remain pending.

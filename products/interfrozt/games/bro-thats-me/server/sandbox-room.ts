@@ -1,0 +1,282 @@
+import { randomBytes } from "node:crypto";
+import { Room, ServerError, type Client } from "@colyseus/core";
+import {
+  createSandbox,
+  neutralIntent,
+  stepSandbox,
+  type Sandbox,
+} from "../src/domain/movement";
+import { projectPower } from "../src/domain/powers";
+import { IntentBuffer } from "./intent-buffer";
+import type {
+  Owner,
+  PublicEffect,
+  Session,
+  Snapshot,
+} from "../src/network/protocol";
+
+const frameMs = 1000 / 30;
+const reservationMs = 20_000;
+type Seat = {
+  credential: string;
+  client: Client | null;
+  input: IntentBuffer;
+  until: number;
+};
+export type SandboxOptions = {
+  // Operator-supplied initial conditions for real-transport integration tests.
+  initial?: () => Sandbox;
+  reservationMs?: number;
+};
+
+export class SandboxRoom extends Room {
+  maxClients = 4;
+  autoDispose = false;
+  patchRate = null;
+  readonly measurements: number[] = [];
+  private simulation!: Sandbox;
+  private seats: (Seat | null)[] = [null, null, null, null];
+  private retired = new Set<number>();
+  private running = false;
+  private clockTick = 0;
+  private debt = 0;
+  private eventSeq = 0;
+  private effects: PublicEffect[] = [];
+  private grace = reservationMs;
+  private initial!: Sandbox["bros"];
+
+  onCreate(options: SandboxOptions) {
+    this.simulation =
+      options.initial?.() ??
+      createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true });
+    this.initial = this.simulation.bros.map((bro) => ({
+      ...bro,
+      fighter: { ...bro.fighter },
+    }));
+    // The first two have a clear common floor for the networking spike.
+    if (!options.initial) {
+      Object.assign(this.initial[0], { x: 625, feet: 448, facing: 1 });
+      Object.assign(this.initial[1], { x: 752, feet: 448, facing: -1 });
+      Object.assign(this.initial[3], { x: 374, feet: 448, facing: -1 });
+    }
+    this.simulation.bros = this.initial.map((bro) => ({
+      ...bro,
+      life: "GHOST",
+    }));
+    this.grace = options.reservationMs ?? reservationMs;
+    this.onMessage("intent", (client, packet: unknown) => {
+      const seat = this.seats.find((entry) => entry?.client === client);
+      seat?.input.receive(packet, performance.now());
+    });
+    this.onMessage("*", () => {});
+    this.setSimulationInterval((delta) => {
+      this.debt += Math.min(delta, frameMs * 4);
+      while (this.debt + 1e-6 >= frameMs) {
+        this.debt -= frameMs;
+        this.updateRoom();
+      }
+    }, frameMs);
+  }
+
+  onJoin(client: Client, options: unknown) {
+    const resume =
+      typeof options === "object" && options !== null
+        ? (options as { resume?: unknown }).resume
+        : undefined;
+    const now = performance.now();
+    this.expire(now);
+    let id: number;
+    let seat: Seat;
+    if (resume !== undefined) {
+      if (typeof resume !== "string" || !/^[a-f0-9]{48}$/.test(resume))
+        throw new ServerError(4210, "Invalid reservation");
+      id = this.seats.findIndex(
+        (entry) =>
+          entry &&
+          !entry.client &&
+          entry.until > now &&
+          entry.credential === resume,
+      );
+      if (id < 0) throw new ServerError(4210, "Reservation unavailable");
+      seat = this.seats[id]!;
+      seat.client = client;
+      seat.credential = randomBytes(24).toString("hex");
+      seat.input = new IntentBuffer(seat.input.epoch + 1);
+      seat.until = 0;
+    } else {
+      if (this.simulation.phase === "defeat")
+        throw new ServerError(4211, "Sandbox session ended");
+      id = this.seats.findIndex(
+        (entry, index) => !entry && !this.retired.has(index),
+      );
+      if (id < 0) throw new ServerError(4211, "Sandbox full");
+      const initial = this.initial[id];
+      if (
+        this.running &&
+        this.simulation.bros.some(
+          (bro) =>
+            bro.life === "ALIVE" &&
+            Math.abs(bro.x - initial.x) < 54 &&
+            Math.abs(bro.feet - initial.feet) < 74,
+        )
+      )
+        throw new ServerError(4211, "Spawn occupied. Try again.");
+      seat = {
+        credential: randomBytes(24).toString("hex"),
+        client,
+        input: new IntentBuffer(1),
+        until: 0,
+      };
+      this.seats[id] = seat;
+      this.simulation.bros[id] = {
+        ...initial,
+        fighter: { ...initial.fighter },
+      };
+    }
+    this.running ||= this.seats.filter((entry) => entry?.client).length >= 2;
+    const session: Session = {
+      id,
+      epoch: seat.input.epoch,
+      credential: seat.credential,
+    };
+    client.send("session", session);
+    this.publish(client);
+  }
+
+  onLeave(client: Client) {
+    const seat = this.seats.find((entry) => entry?.client === client);
+    if (!seat) return;
+    seat.input.release();
+    seat.client = null;
+    seat.until = performance.now() + this.grace;
+  }
+
+  private expire(now: number) {
+    for (const [id, seat] of this.seats.entries()) {
+      if (!seat || seat.client || seat.until > now) continue;
+      this.seats[id] = null;
+      this.retired.add(id);
+      this.simulation.bros[id] = {
+        ...this.simulation.bros[id],
+        life: "GHOST",
+        grounded: false,
+        support: null,
+      };
+      this.simulation.powers.slots[id] = null;
+      for (const bro of this.simulation.bros) {
+        if (bro.support === id) {
+          bro.support = null;
+          bro.grounded = false;
+        }
+      }
+    }
+  }
+
+  private updateRoom() {
+    const start = performance.now();
+    this.clockTick++;
+    this.expire(start);
+    if (this.running && this.simulation.phase === "playing") {
+      for (let sub = 0; sub < 4; sub++) {
+        const intents = this.seats.map((seat) =>
+          seat?.client ? seat.input.take(start) : neutralIntent,
+        );
+        this.simulation = stepSandbox(this.simulation, intents);
+        for (const data of this.simulation.hits)
+          this.effects.push({ seq: ++this.eventSeq, kind: "hit", data });
+        for (const data of this.simulation.eliminations)
+          this.effects.push({ seq: ++this.eventSeq, kind: "death", data });
+        for (const data of this.simulation.powers.slips)
+          this.effects.push({ seq: ++this.eventSeq, kind: "slip", data });
+        for (const power of this.simulation.powers.events) {
+          const { id, owner, mode, x, y, direction, targets, fallback } = power;
+          this.effects.push({
+            seq: ++this.eventSeq,
+            kind: "power",
+            data: { id, owner, mode, x, y, direction, targets, fallback },
+          });
+        }
+      }
+    }
+    if (this.clockTick % 2 === 0) {
+      this.publish();
+      this.effects = [];
+    }
+    if (this.running) {
+      this.measurements.push(performance.now() - start);
+      if (this.measurements.length > 2000) this.measurements.shift();
+    }
+  }
+
+  private publish(only?: Client) {
+    const state = this.simulation;
+    const snapshot: Snapshot = {
+      tick: state.tick,
+      clock: this.clockTick,
+      phase: state.phase,
+      bros: state.bros.map((bro, id) => {
+        const seat = this.seats[id];
+        if (!seat) return null;
+        const {
+          x,
+          feet,
+          vx,
+          vy,
+          facing,
+          life,
+          grounded,
+          support,
+          knockX,
+          fighter,
+        } = bro;
+        const { swing, movementLockedUntil } = fighter;
+        return {
+          x,
+          feet,
+          vx,
+          vy,
+          facing,
+          life,
+          grounded,
+          support,
+          knockX,
+          connected: !!seat.client,
+          movementLockedUntil,
+          swing: swing
+            ? {
+                direction: swing.direction,
+                activeAt: swing.activeAt,
+                endsAt: swing.endsAt,
+              }
+            : null,
+        };
+      }),
+      chaos: { event: state.chaos.event, abandoned: state.chaos.abandoned },
+      lava: state.lava,
+      peels: state.powers.peels.map(({ x, y, landed }) => ({ x, y, landed })),
+      nextPower: state.powers.nextAt,
+      deferred: state.powers.deferred,
+      effects: this.effects,
+    };
+    if (only) only.send("world", snapshot);
+    else this.broadcast("world", snapshot);
+
+    for (const [id, seat] of this.seats.entries()) {
+      if (!seat?.client || (only && seat.client !== only)) continue;
+      const { fighter, coyote, buffer } = state.bros[id];
+      const owner: Owner = {
+        clock: snapshot.clock,
+        id,
+        epoch: seat.input.epoch,
+        ack: seat.input.ack,
+        energy: fighter.energy,
+        exhaustedUntil: fighter.exhaustedUntil,
+        useLockedUntil: fighter.useLockedUntil,
+        coyote,
+        buffer,
+        slot: projectPower(state, id).own,
+      };
+      seat.client.send("owner", owner);
+    }
+  }
+}

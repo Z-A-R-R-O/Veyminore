@@ -1,0 +1,474 @@
+import { Client, type Room } from "@colyseus/sdk";
+import { matchMaker } from "@colyseus/core";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { createServer, type Socket } from "node:net";
+import { startServer } from "../../server/start";
+import { SandboxRoom, type SandboxOptions } from "../../server/sandbox-room";
+import { IntentBuffer } from "../../server/intent-buffer";
+import { createSandbox } from "../../src/domain/movement";
+import { issuePower } from "../../src/domain/powers";
+import type {
+  Input,
+  Owner,
+  Session,
+  Snapshot,
+} from "../../src/network/protocol";
+
+const port = 2671;
+const endpoint = `http://127.0.0.1:${port}`;
+let service: Awaited<ReturnType<typeof startServer>>;
+const joined = new Set<Room>();
+
+beforeAll(async () => {
+  service = await startServer(port);
+}, 15_000);
+afterAll(async () => {
+  await Promise.allSettled([...joined].map((room) => room.leave()));
+  await service?.server.gracefullyShutdown(false);
+});
+
+async function createRoom(options: SandboxOptions = {}) {
+  const created = await matchMaker.createRoom("sandbox", options);
+  return created.roomId;
+}
+
+async function join(id: string, url = endpoint, resume?: string) {
+  const room = await new Client(url).joinById(id, resume ? { resume } : {});
+  room.reconnection.enabled = false;
+  joined.add(room);
+  const raw: Buffer[] = [];
+  const transport = room.connection.events;
+  const decode = transport.onmessage;
+  transport.onmessage = (event) => {
+    raw.push(Buffer.from(event.data as ArrayBuffer));
+    decode?.(event);
+  };
+  let session!: Session;
+  let own!: Owner;
+  let world!: Snapshot;
+  let seq = 0;
+  let snapshots = 0;
+  const effects = new Map<number, Snapshot["effects"][number]>();
+  room.onMessage<Session>("session", (value) => {
+    session = value;
+  });
+  room.onMessage<Owner>("owner", (value) => {
+    own = value;
+  });
+  room.onMessage<Snapshot>("world", (value) => {
+    world = value;
+    snapshots++;
+    for (const effect of value.effects) effects.set(effect.seq, effect);
+  });
+  await expect.poll(() => Boolean(session && world && own)).toBe(true);
+  return {
+    room,
+    raw,
+    effects,
+    session: () => session,
+    world: () => world,
+    own: () => own,
+    count: () => snapshots,
+    send(patch: Partial<Input> = {}) {
+      const packet: Input = {
+        seq: ++seq,
+        epoch: session.epoch,
+        move: 0,
+        fly: 0,
+        jump: false,
+        use: false,
+        ...patch,
+      };
+      room.send("intent", packet);
+      return packet.seq;
+    },
+    async close() {
+      await room.leave();
+      joined.delete(room);
+    },
+  };
+}
+
+const position = (peer: Awaited<ReturnType<typeof join>>, id: number) =>
+  peer.world().bros[id]!;
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const p95 = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return (
+    Math.round((sorted[Math.ceil(sorted.length * 0.95) - 1] ?? 0) * 100) / 100
+  );
+};
+
+function onFloor(x1 = 625, x2 = 752) {
+  const state = createSandbox(372, { lava: [] });
+  Object.assign(state.bros[0], { x: x1, feet: 448, facing: 1 });
+  Object.assign(state.bros[1], { x: x2, feet: 448, facing: -1 });
+  Object.assign(state.bros[3], { x: 374, feet: 448, facing: -1 });
+  return state;
+}
+
+test("input buffer coalesces movement, preserves edges and rejects invalid, replay and stale frames", () => {
+  const input = new IntentBuffer(3);
+  const first: Input = {
+    seq: 1,
+    epoch: 3,
+    move: -1,
+    fly: 0,
+    jump: true,
+    use: false,
+  };
+  expect(input.receive(first, 1)).toBe("accepted");
+  expect(input.receive(first, 2)).toBe("stale");
+  expect(input.receive({ ...first, seq: 2, epoch: 2 }, 2)).toBe("stale");
+  expect(input.receive({ ...first, seq: 2, playerId: 1 }, 2)).toBe("invalid");
+  expect(input.receive({ ...first, seq: 2, move: 4 }, 2)).toBe("invalid");
+  expect(input.receive({ ...first, seq: 2, jump: false, use: true }, 3)).toBe(
+    "accepted",
+  );
+  expect(input.receive({ ...first, seq: 3, move: 1, jump: false }, 4)).toBe(
+    "accepted",
+  );
+  expect(input.take(5)).toMatchObject({ jump: true, use: false, move: 1 });
+  expect(input.ack).toBe(1);
+  expect(input.take(6)).toMatchObject({ jump: false, use: true, move: 1 });
+  expect(input.ack).toBe(3);
+  expect(input.take(255).move).toBe(0);
+  let limited = 0;
+  for (let seq = 4; seq < 80; seq++)
+    if (input.receive({ ...first, seq, jump: false }, 260) === "limited")
+      limited++;
+  expect(limited).toBeGreaterThan(40);
+});
+
+test("four real connections receive distinct private slots, reject capacity and isolate room credentials", async () => {
+  const id = await createRoom({
+    initial() {
+      const state = onFloor();
+      state.powers.nextAt = 240;
+      return state;
+    },
+  });
+  const peers: Awaited<ReturnType<typeof join>>[] = [];
+  for (let i = 0; i < 4; i++) peers.push(await join(id));
+  expect(peers.map((peer) => peer.session().id)).toEqual([0, 1, 2, 3]);
+  await expect(new Client(endpoint).joinById(id)).rejects.toThrow();
+  await expect.poll(() => peers[0].world().tick, { timeout: 6500 }).toBeGreaterThanOrEqual(244);
+  expect(peers.map((peer) => ({ tick: peer.world().tick, lives: peer.world().bros.map((bro) => bro?.life), slot: peer.own().slot }))).toEqual(peers.map((peer) => ({
+    tick: peer.world().tick, lives: ["ALIVE", "ALIVE", "ALIVE", "ALIVE"], slot: expect.objectContaining({ issued: 240 }),
+  })));
+  const resolved = peers.map((peer) => peer.own().slot!);
+  expect(new Set(resolved.map(({ id }) => id)).size).toBe(4);
+  expect(new Set(resolved.map(({ issued }) => issued))).toEqual(new Set([240]));
+  for (const [i, peer] of peers.entries()) {
+    const allFrames = Buffer.concat(peer.raw);
+    expect(allFrames.includes(Buffer.from(resolved[i].id))).toBe(true);
+    for (const slot of resolved.filter((_, id) => id !== i)) {
+      expect(allFrames.includes(Buffer.from(slot.id))).toBe(false);
+    }
+    for (const frame of peer.raw.filter((item) =>
+      item.includes(Buffer.from("world")),
+    )) {
+      for (const key of [
+        "nonce",
+        "rng",
+        "seed",
+        "credential",
+        "energy",
+        "slots",
+        "ack",
+      ]) {
+        expect(frame.includes(Buffer.from(key)), key).toBe(false);
+      }
+    }
+    expect(peer.world().effects).toEqual([]);
+    expect(peer.world().bros.every(Boolean)).toBe(true);
+  }
+
+  const first = peers[0];
+  const oldNonce = resolved[0].nonce;
+  const wrong = first.send({ use: true, nonce: resolved[1].nonce });
+  await expect.poll(() => first.own().ack).toBeGreaterThanOrEqual(wrong);
+  expect(first.own().slot?.nonce).toBe(oldNonce);
+  const fired = first.send({ use: true, nonce: oldNonce });
+  await expect.poll(() => first.own().ack).toBeGreaterThanOrEqual(fired);
+  await expect.poll(() => first.own().slot).toBeNull();
+  first.send({ use: true, nonce: oldNonce });
+  await expect
+    .poll(() =>
+      [...peers[1].effects.values()].filter((e) => e.kind === "power"),
+    )
+    .toHaveLength(1);
+  expect(
+    [...peers[1].effects.values()].find((e) => e.kind === "power")?.data,
+  ).not.toHaveProperty("nonce");
+  const other = await createRoom();
+  await expect(
+    new Client(endpoint).joinById(other, {
+      resume: first.session().credential,
+    }),
+  ).rejects.toThrow();
+  const isolated = await join(other);
+  expect(isolated.world().bros.filter(Boolean)).toHaveLength(1);
+  expect(isolated.world().tick).toBe(0);
+  await isolated.close();
+  await Promise.all(peers.map((peer) => peer.close()));
+}, 14_000);
+
+test("real clients move independently, block, push, stack, carry and trade punches", async () => {
+  const id = await createRoom({
+    initial() {
+      const state = onFloor(806, 875);
+      return state;
+    },
+  });
+  const a = await join(id);
+  const b = await join(id);
+  expect([a.session().id, b.session().id]).toEqual([0, 1]);
+  await expect.poll(() => a.world().bros.filter(Boolean).length).toBe(2);
+  for (let i = 0; i < 5; i++) {
+    a.send({ move: 1 });
+    b.send({ move: -1 });
+    await wait(60);
+  }
+  await expect.poll(() => position(a, 1).x - position(a, 0).x).toBeLessThan(56);
+  expect(position(a, 1).x - position(a, 0).x).toBeGreaterThanOrEqual(54 - 1e-6);
+  const beforePush = position(a, 1).x;
+  b.send();
+  for (let i = 0; i < 3; i++) {
+    a.send({ move: 1 });
+    await wait(60);
+  }
+  await expect.poll(() => position(a, 1).x).toBeGreaterThan(beforePush + 15);
+  a.send();
+  // Jump before translating, then cross the other player's head.
+  a.send({ jump: true, move: 1 });
+  await wait(140);
+  for (let i = 0; i < 7; i++) {
+    if (Math.abs(position(a, 0).x - position(a, 1).x) < 18) break;
+    a.send({ move: 1 });
+    await wait(85);
+  }
+  a.send();
+  await expect.poll(() => ({ support: position(a, 0).support, x: position(a, 0).x, feet: position(a, 0).feet, baseX: position(a, 1).x }))
+    .toMatchObject({ support: 1 });
+
+  const stacked = position(a, 0).x;
+  for (let i = 0; i < 3; i++) {
+    b.send({ move: -1 });
+    await wait(65);
+  }
+  b.send();
+  await expect.poll(() => position(a, 0).x).toBeLessThan(stacked - 12);
+  expect(position(a, 0).support).toBe(1);
+  a.send({ jump: true });
+  await expect.poll(() => position(a, 0).support).toBeNull();
+  await a.close();
+  await b.close();
+
+  const punching = await createRoom({ initial: () => onFloor(640, 702) });
+  const c = await join(punching);
+  const d = await join(punching);
+  c.send({ use: true });
+  d.send({ use: true });
+  await expect
+    .poll(() => [...d.effects.values()].filter(({ kind }) => kind === "hit"))
+    .toHaveLength(2);
+  expect(c.own().energy).toBe(80);
+  expect(d.own().energy).toBe(80);
+  expect(c.own().useLockedUntil).toBeGreaterThan(c.world().tick);
+  expect(position(d, 0).movementLockedUntil).toBeGreaterThan(d.world().tick);
+  expect(position(d, 1).movementLockedUntil).toBeGreaterThan(d.world().tick);
+  expect([...c.effects.values()].filter(({ kind }) => kind === "hit")).toEqual(
+    [...d.effects.values()].filter(({ kind }) => kind === "hit"),
+  );
+  await c.close();
+  await d.close();
+}, 12_000);
+
+test("reservation keeps a vulnerable avatar and forced locked power, rotates credentials and preserves death", async () => {
+  const id = await createRoom({
+    initial() {
+      const state = onFloor(436, 680);
+      state.bros[0].facing = -1;
+      state.bros[0].fighter.energy = 0;
+      state.bros[0].fighter.regenAfter = 500;
+      state.bros[0].fighter.useLockedUntil = 500;
+      issuePower(state.powers, 0, "P03", 0, 72);
+      return state;
+    },
+  });
+  const a = await join(id);
+  const b = await join(id);
+  const first = a.session();
+  expect(a.own().slot).toMatchObject({ id: "P03", expires: 72 });
+  await expect.poll(() => b.world().tick).toBeGreaterThan(0);
+  await a.close();
+  await expect.poll(() => position(b, 0).connected).toBe(false);
+  await expect.poll(() => b.world().tick, { timeout: 2500 }).toBeGreaterThan(75);
+  await expect
+    .poll(() => [...b.effects.values()].filter(({ kind }) => kind === "power"))
+    .toHaveLength(1);
+  expect(
+    [...b.effects.values()].find(({ kind }) => kind === "power")?.data,
+  ).toMatchObject({ owner: 0, mode: "forced" });
+  const resumed = await join(id, endpoint, first.credential);
+  expect(resumed.session()).toMatchObject({
+    id: first.id,
+    epoch: first.epoch + 1,
+  });
+  expect(resumed.session().credential).not.toBe(first.credential);
+  expect(resumed.own().slot).toBeNull();
+  expect(resumed.own().energy).toBe(0);
+  resumed.send({ epoch: first.epoch, move: -1 });
+  await wait(120);
+  expect(resumed.own().ack).toBe(0);
+  await expect(
+    new Client(endpoint).joinById(id, { resume: first.credential }),
+  ).rejects.toThrow();
+  for (let i = 0; i < 24 && position(b, 0).life === "ALIVE"; i++) {
+    resumed.send({ move: 1 });
+    await wait(100);
+  }
+  await expect.poll(() => position(b, 0).life).toBe("GHOST");
+  const second = resumed.session();
+  await resumed.close();
+  await expect.poll(() => position(b, 0).connected).toBe(false);
+  const ghost = await join(id, endpoint, second.credential);
+  expect(position(ghost, 0).life).toBe("GHOST");
+  expect(ghost.own().slot).toBeNull();
+  expect(
+    [...b.effects.values()].filter(({ kind }) => kind === "death"),
+  ).toHaveLength(1);
+  await ghost.close();
+  await b.close();
+}, 12_000);
+
+test("expiry retires a seat, input silence releases movement and payload bound disconnects only the sender", async () => {
+  const id = await createRoom({ initial: onFloor, reservationMs: 400 });
+  const a = await join(id);
+  const b = await join(id);
+  a.send({ move: -1 });
+  await wait(430);
+  const stopped = position(b, 0).x;
+  await wait(180);
+  expect(position(b, 0).x).toBeCloseTo(stopped, 0);
+  const saved = a.session().credential;
+  await a.close();
+  await expect.poll(() => b.world().bros[0]).toBeNull();
+  await expect(
+    new Client(endpoint).joinById(id, { resume: saved }),
+  ).rejects.toThrow();
+  const c = await join(id);
+  c.room.send("intent", { data: "x".repeat(4096) });
+  await expect
+    .poll(() => b.world().bros[c.session().id]?.connected ?? false)
+    .toBe(false);
+  expect(b.world().bros[1]?.connected).toBe(true);
+  await c.close().catch(() => undefined);
+  await b.close();
+});
+
+async function relay(rtt: number, jitter: number) {
+  const sockets = new Set<Socket>();
+  let seed = 81523;
+  const proxy = createServer(async (incoming) => {
+    const { createConnection } = await import("node:net");
+    const outgoing = createConnection(port, "127.0.0.1");
+    sockets.add(incoming);
+    sockets.add(outgoing);
+    for (const [from, to] of [
+      [incoming, outgoing],
+      [outgoing, incoming],
+    ] as const) {
+      let lastAt = 0;
+      from.on("data", (bytes) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const offset = (seed / 4294967296 - 0.5) * jitter;
+        const now = performance.now();
+        lastAt = Math.max(lastAt, now + rtt / 2 + offset);
+        setTimeout(
+          () => {
+            if (!to.destroyed) to.write(bytes);
+          },
+          Math.max(0, lastAt - now),
+        );
+      });
+      from.on("end", () => setTimeout(() => to.end(), rtt + jitter));
+      from.on("close", () => {
+        sockets.delete(from);
+        if (!to.destroyed) to.end();
+      });
+      from.on("error", () => to.destroy());
+    }
+  });
+  await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
+  const address = proxy.address();
+  if (!address || typeof address === "string")
+    throw new Error("Relay did not listen");
+  return {
+    endpoint: `http://127.0.0.1:${address.port}`,
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      proxy.close();
+    },
+  };
+}
+
+test.each([
+  [0, 0],
+  [50, 0],
+  [100, 30],
+  [200, 30],
+])(
+  "real TCP connections converge at %ims added RTT and %ims jitter spread",
+  async (rtt, jitter) => {
+    const route = rtt ? await relay(rtt, jitter) : null;
+    const id = await createRoom({ initial: onFloor });
+    try {
+      const a = await join(id, route?.endpoint);
+      const b = await join(id);
+      const samples = [];
+      const started = performance.now();
+      const firstFrames = a.raw.length;
+      const firstSnapshots = a.count();
+      for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        const seq = a.send({ move: i % 2 === 0 ? 1 : -1 });
+        while (a.own().ack < seq && performance.now() - start < 1500)
+          await wait(7);
+        expect(a.own().ack).toBeGreaterThanOrEqual(seq);
+        samples.push(performance.now() - start);
+      }
+      a.send();
+      await wait(430 + rtt);
+      const error = Math.abs(position(a, 0).x - position(b, 0).x);
+      expect(error).toBeLessThan(1);
+      const metrics = (matchMaker.getLocalRoomById(id) as SandboxRoom)
+        .measurements;
+      expect(p95(metrics)).toBeLessThan(33);
+      const duration = (performance.now() - started) / 1000;
+      console.log(
+        JSON.stringify({
+          rtt,
+          jitter,
+          ackP95Ms: p95(samples),
+          serverP95Ms: p95(metrics),
+          convergenceX: error,
+          snapshotsPerSecond: Math.round(
+            (a.count() - firstSnapshots) / duration,
+          ),
+          inboundBytesPerSecond: Math.round(
+            a.raw
+              .slice(firstFrames)
+              .reduce((sum, frame) => sum + frame.length, 0) / duration,
+          ),
+        }),
+      );
+      await a.close();
+      await b.close();
+    } finally {
+      route?.close();
+    }
+  },
+  15_000,
+);

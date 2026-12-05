@@ -1,0 +1,13 @@
+# Growth, respectful advertising and measurement
+
+Revision 0.2 · 2026-12-05. User-selected direction is recorded in [design decisions](../DESIGN-BASELINE.md); numerical defaults and unconfirmed details are prototype hypotheses, not verified behavior.
+
+Free-to-play intent. Prototype no ads, economy, shop or persistent progression. Creator loop: watch actual funny clip → understand objective/chaos → invite friends → play → laugh → voluntary rematch. Seek small creator groups; no scripted fake reactions, guaranteed virality or fabricated metrics. Obtain consent from everyone for research recordings or shared clips; no automatic voice recording.
+
+## Bro Break
+One potential intermission ad opportunity after each completed match, not a guarantee of ad every game. Never during gameplay, while ghost is playing, during goal reveal, or before first game. Frequency cap, minimum interval, ad availability and policy gate; initial cap TBD from playtests. Display game-authored break text separately from clearly identified ad: “BRO, BLINK YOUR EYES.” / “Rest those thumbs, bro.” / “Go drink some water.” Avoid fake warnings, misleading close controls, forced clicks or implied health benefit. Player can leave or take longer break; no forced auto-start. Room persists; server tracks ad/intermission blocker with bounded timeout; on failure/no fill return immediately to ready. Voice pause/restore only with consent and tested SDK lifecycle, no ad audio over squad. No extra paid power/energy or ad-based revival. Optional ad-free purchase or rewarded cosmetic later only after explicit design and compliance review.
+
+## Measurement
+Minimal privacy-reviewed events: room_created, invite_opened, room_joined, match_started, objective_completed, match_ended(result), power_assigned aggregate count (no opponent identity), power_resolved(manual/forced, aggregate), challenge_result, rematch_ready, rematch_started, leave, break_shown/ad_result. Use pseudonymous session/match ID, build/rules version, coarse timestamp, group size; no raw token/code, voice, private power contents leaked to clients, or unnecessary personal information. Define denominators: invite-to-join, time to first play, completed matches, voluntary rematch per eligible room, fairness reports, drop-off during intermission. Compare ad vs no-ad sessions only after baseline and consent review. Do not optimize ad count at expense of fun.
+
+Before monetization verify current platform ad rules, audience/age, privacy disclosures, consent, SDK data use, interruption policy, purchase receipt/restoration if applicable. No revenue projection or policy approval yet. See [progression](player-progression.md) and [release checklist](../RELEASE-CHECKLIST.md).
