@@ -110,6 +110,7 @@ test("Everybody Jump displays a shared cue, defuses on a synchronized trace and 
     "Desktop scripted input fixture",
   );
   let card = await open(page, "jump-success");
+  await expect(card).toContainText("Wait for the jump cue");
   await expect(card).toContainText("USE lock, squad bump, or Lights Out");
   await expect(card).toContainText("GO!");
   await expect(card).toContainText("Bomb defused!");

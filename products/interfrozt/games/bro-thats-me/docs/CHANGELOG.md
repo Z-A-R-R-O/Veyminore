@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-004 checkpoint — 2026-12-05
+
+Added optional squad voice, connection-scoped LiveKit authorization, mic consent, playback controls, lifecycle cleanup and an Android preparation script. Added a shared jump cue for players without a mic. Physical audio remains pending. [Verification](verification/2026-12-05-btm-004.md)
+
 ## BTM-003 — 2026-12-05
 
 Added the optional authoritative Colyseus sandbox, with bounded input, movement prediction and reconciliation, remote interpolation, private power messages, and a 20-second reconnect reservation. Fixed server timekeeping and verified independent clients, synchronized jumps, wire privacy and delay/jitter conditions. TCP packet-loss testing remains open. [Verification](verification/2026-12-05-btm-003.md)

@@ -15,6 +15,8 @@ import type {
   Snapshot,
 } from "../src/network/protocol";
 
+import type { VoiceIdentity, VoiceService } from "./voice";
+
 const frameMs = 1000 / 30;
 const reservationMs = 20_000;
 type Seat = {
@@ -22,11 +24,15 @@ type Seat = {
   client: Client | null;
   input: IntentBuffer;
   until: number;
+  voice?: VoiceIdentity;
+  voiceActivation?: Promise<void>;
+  voiceRequestedAt?: number;
 };
 export type SandboxOptions = {
   // Operator-supplied initial conditions for real-transport integration tests.
   initial?: () => Sandbox;
   reservationMs?: number;
+  voice?: VoiceService;
 };
 
 export class SandboxRoom extends Room {
@@ -43,6 +49,7 @@ export class SandboxRoom extends Room {
   private eventSeq = 0;
   private effects: PublicEffect[] = [];
   private grace = reservationMs;
+  private voice?: VoiceService;
   private initial!: Sandbox["bros"];
 
   onCreate(options: SandboxOptions) {
@@ -67,6 +74,25 @@ export class SandboxRoom extends Room {
     this.onMessage("intent", (client, packet: unknown) => {
       const seat = this.seats.find((entry) => entry?.client === client);
       seat?.input.receive(packet, performance.now());
+    });
+    this.voice = options.voice;
+    this.onMessage("voice-request", (client, request: unknown) => {
+      if (
+        typeof request !== "number" ||
+        !Number.isSafeInteger(request) ||
+        request < 1
+      )
+        return;
+      void this.issueVoice(client, request);
+    });
+    this.onMessage("voice-ready", (client, sid: unknown) => {
+      if (typeof sid !== "string" || !/^PA_[a-zA-Z0-9]{1,64}$/.test(sid))
+        return;
+      void this.activateVoice(client, sid);
+    });
+    this.onMessage("voice-leave", (client) => {
+      const seat = this.seats.find((entry) => entry?.client === client);
+      if (seat) this.releaseVoice(seat);
     });
     this.onMessage("*", () => {});
     let previous = performance.now();
@@ -150,9 +176,80 @@ export class SandboxRoom extends Room {
   onLeave(client: Client) {
     const seat = this.seats.find((entry) => entry?.client === client);
     if (!seat) return;
+    this.releaseVoice(seat);
     seat.input.release();
     seat.client = null;
     seat.until = performance.now() + this.grace;
+  }
+
+  private async issueVoice(client: Client, request: number) {
+    const id = this.seats.findIndex((entry) => entry?.client === client);
+    const seat = this.seats[id];
+    const service = this.voice;
+    if (!seat) return;
+    const now = performance.now();
+    if (now - (seat.voiceRequestedAt ?? -Infinity) < 2000) {
+      client.send("voice-access", { request, unavailable: true });
+      return;
+    }
+    seat.voiceRequestedAt = now;
+    if (!service || seat.voice) {
+      client.send("voice-access", { request, unavailable: true });
+      return;
+    }
+    const member = {
+      room: `btm-${this.roomId}`,
+      identity: `bro-${id}-${randomBytes(12).toString("hex")}`,
+      name: ["Gold", "Green", "Pink", "Blue"][id],
+    };
+    seat.voice = member;
+    seat.voiceActivation = undefined;
+    try {
+      const access = await service.issue(member);
+      if (seat.client !== client || seat.voice !== member) return;
+      client.send("voice-access", { request, ...access });
+    } catch {
+      if (seat.client !== client || seat.voice !== member) return;
+      this.releaseVoice(seat);
+      client.send("voice-access", { request, unavailable: true });
+    }
+  }
+
+  private async activateVoice(client: Client, sid: string) {
+    const seat = this.seats.find((entry) => entry?.client === client);
+    const member = seat?.voice;
+    if (!seat || !member || !this.voice || seat.voiceActivation) return;
+    const activation = this.voice.activate(member, sid);
+    seat.voiceActivation = activation;
+    try {
+      await activation;
+      if (seat.client === client && seat.voice === member)
+        client.send("voice-active", { sid, active: true });
+    } catch {
+      if (seat.client === client && seat.voice === member) {
+        this.releaseVoice(seat);
+        client.send("voice-active", { sid, active: false });
+      }
+    }
+  }
+
+  private releaseVoice(seat: Seat) {
+    const member = seat.voice;
+    seat.voice = undefined;
+    if (member && this.voice) {
+      const service = this.voice;
+      // A transient provider error must never interrupt game-room cleanup.
+      const activation = seat.voiceActivation ?? Promise.resolve();
+      void activation
+        .catch(() => {})
+        .then(() => service.remove(member))
+        .catch(() => service.remove(member))
+        .catch(() => {});
+    }
+  }
+
+  onDispose() {
+    for (const seat of this.seats) if (seat) this.releaseVoice(seat);
   }
 
   private expire(now: number) {

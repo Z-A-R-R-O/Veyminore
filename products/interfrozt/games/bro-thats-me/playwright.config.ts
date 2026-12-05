@@ -11,7 +11,12 @@ export default defineConfig({
   testDir: "./tests/e2e",
   use: {
     baseURL: "http://127.0.0.1:4175",
-    launchOptions: { executablePath: process.env.BTM_CHROMIUM_PATH },
+    launchOptions: {
+      executablePath: process.env.BTM_CHROMIUM_PATH,
+      args: process.env.BTM_VOICE_E2E
+        ? ["--use-fake-device-for-media-stream"]
+        : [],
+    },
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

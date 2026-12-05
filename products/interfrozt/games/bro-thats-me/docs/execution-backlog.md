@@ -10,7 +10,7 @@ BTM-001, BTM-002, BTM-005, BTM-024 and BTM-025 have local verification evidence.
 | BTM-024 | P0 | Local power slots, manual and forced expiry, wasting policies, P01–P04. Complete. [Evidence](verification/2026-12-05-btm-024.md) | 005 |
 | BTM-025 | P0 | Local disaster/challenge proof: blackout, lava, gap, synchronized jump. Complete. [Evidence](verification/2026-12-05-btm-025.md) | 024 |
 | BTM-003 | P0 | Authoritative two-client spike; movement, clock, stacking, reconnect, secret projection. Core proof verified. TCP packet-loss validation remains open. [Results](verification/2026-12-05-btm-003.md) | 002,005,024 |
-| BTM-004 | P0 | Voice adapter spike, permission/mute, physical Android audio | 001 |
+| BTM-004 | P0 | LiveKit sandbox checkpoint. Physical two- and four-device gate pending. [Results](verification/2026-12-05-btm-004.md) | 003 |
 | BTM-006 | P1 | Private lobby, 2–4 players, room codes, host migration, mode/difficulty/ready | 003 |
 | BTM-007 | P1 | C01–C03 map events, warning and safe restore, all clients agree | 025,003 |
 | BTM-008 | P1 | C04–C06 director, escalation, S01/S02 timing and failure policies | 007 |

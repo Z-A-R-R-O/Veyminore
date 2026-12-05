@@ -1,3 +1,4 @@
+import type { VoiceAccess } from "../voice/protocol";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Intent } from "../domain/movement";
 import { frameState, sampleLocal } from "./view";
@@ -12,6 +13,7 @@ type TimedFrame = { world: Snapshot; received: number };
 const frameMs = 1000 / 30;
 
 export class NetworkSandbox {
+  private voiceRequest = 0;
   private room: Room | null = null;
   private history: TimedFrame[] = [];
   private owner: Owner | null = null;
@@ -160,6 +162,55 @@ export class NetworkSandbox {
       id: this.session?.id,
       message: "Disconnected · use Reconnect to resume",
     });
+  }
+
+  requestVoice(): Promise<VoiceAccess> {
+    const room = this.room;
+    if (!room || !this.session) return Promise.resolve({ unavailable: true });
+    const request = ++this.voiceRequest;
+    return new Promise((resolve) => {
+      const finish = (access: VoiceAccess) => {
+        clearTimeout(timeout);
+        unsubscribe();
+        resolve(access);
+      };
+      const timeout = window.setTimeout(
+        () => finish({ unavailable: true }),
+        4000,
+      );
+      const unsubscribe = room.onMessage<VoiceAccess & { request: number }>(
+        "voice-access",
+        (access) => {
+          if (access.request === request)
+            finish(room === this.room ? access : { unavailable: true });
+        },
+      );
+      room.send("voice-request", request);
+    });
+  }
+
+  activateVoice(sid: string): Promise<boolean> {
+    const room = this.room;
+    if (!room) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const finish = (active: boolean) => {
+        clearTimeout(timeout);
+        unsubscribe();
+        resolve(active);
+      };
+      const timeout = window.setTimeout(() => finish(false), 7500);
+      const unsubscribe = room.onMessage<{ sid: string; active: boolean }>(
+        "voice-active",
+        (result) => {
+          if (result.sid === sid) finish(room === this.room && result.active);
+        },
+      );
+      room.send("voice-ready", sid);
+    });
+  }
+
+  releaseVoice() {
+    this.room?.send("voice-leave");
   }
 
   slotNonce(id: number) {

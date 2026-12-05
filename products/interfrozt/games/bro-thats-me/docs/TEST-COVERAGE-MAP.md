@@ -25,9 +25,9 @@ BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local comba
 | T19 | Integration | Sandbox malformed/oversized payload, stale epoch, nonce replay, forged identity, flood, unauthorized reconnect and cross-room isolation checks passed |
 | T20 | Network | Baseline and 50/100/200 ms RTT with 30 ms jitter spread in the 100/200 ms cases passed for the measured relay trace. Native TCP packet loss and the full per-condition interaction matrix pending |
 | T21 | E2E | Home→lobby→objective→results→rematch; no forced start, reset all match state |
-| T22 | Device | Physical Android multitouch, safe areas, low-end frame pacing, heat, background |
-| T23 | Live voice | Consent, denial, echo, mute, four phones, token isolation, leave/background |
-| T24 | Accessibility | No-mic cues, reduced motion, color/shape, readable secret power HUD |
+| T22 | Device | Android Capacitor debug APK and manifest checked. Physical multitouch, safe areas, frame pacing, heat and permission/background behavior pending |
+| T23 | Live voice | BTM-004 partial. Game wire authorization, room scoping and cleanup covered. Physical mic, mute, echo, playback, interruption and four-phone gate pending |
+| T24 | Accessibility | Shared Everybody Jump cue and synchronized progress are available with mic off. Full device readability and accessibility review pending |
 | T25 | Load/security | Two-peer tick timing and streamed bytes measured. Room isolation and input rate limits verified. Concurrent capacity, production TLS, CPU/memory and log audit pending |
 | T26 | Playtest | Pending. Local browser scenarios establish mechanics to take into human playtests with ≥5 squads |
 | T27 | Later unit | XP idempotent receipt, draw/abort accounting, cosmetic no advantage |

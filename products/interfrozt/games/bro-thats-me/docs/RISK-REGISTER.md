@@ -5,12 +5,12 @@ All risks provisional, unresolved, owners unassigned. Escalate high risks before
 | ID | Risk | Severity | Mitigation / evidence |
 |---|---|---|---|
 | R1 | Realtime desync, especially stacks and simultaneous jumps | High | Authoritative stack carry and two-client jumps verified locally. The measured relay trace converged through 200 ms RTT with jitter. Packet loss, challenge timing under impairment and device behavior remain open |
-| R2 | Android mic/WebView failure | High | Early physical voice spike T23, adapter fallback |
+| R2 | Android mic/WebView failure | High | Capacitor 8.6.0 debug APK build and permission inspection passed. Android two- and four-device gate remains open T23 |
 | R3 | Random combinations cause unavoidable one-life death | High | Telegraphs, validated maps, compatibility matrix, human fairness T10/T11/T26 |
 | R4 | Friendly stun/griefing | High | Energy, lock immunity, bounded impulse, private mute/leave T04 |
 | R5 | Forced power exploitable or impossible target | High | Explicit wasting/fallback, nonce dedupe, eligible pool T06/T08/T09 |
 | R6 | Secret powers leak through shared state | High | Initial, periodic and reconnect messages inspected on independent clients. Production room and spectator paths remain open |
-| R7 | Voice privacy/child safety | High | Opt-in, no default recording, provider and age review T23 |
+| R7 | Voice privacy/child safety | High | Explicit opt-in, scoped backend grants and cleanup implemented. Cloud revocation, provider retention/regions and age review remain open T23 |
 | R8 | Hosting/voice cost and latency | High | Measure actual concurrent rooms and participant minutes T25 |
 | R9 | Brand/asset infringement | High | Original assets, rights/title clearance T29 |
 | R10 | Controls or loop not fun; rematch drops | High | Local proof first, independent squads, no premature expansion T26 |

@@ -415,3 +415,36 @@ button:focus-visible {
   padding: 0.4em 0.65em;
   cursor: pointer;
 }
+
+.voice-panel {
+  position: absolute;
+  right: 0;
+  z-index: 3;
+  min-width: 12rem;
+  max-width: min(18rem, 45vw);
+  max-height: 49dvh;
+  overflow: auto;
+  background: #fdf0d1;
+  color: #252235;
+  border: 2px solid #252235;
+  border-radius: 0.65rem;
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  box-shadow: 0 2px #252235;
+}
+
+.voice-panel summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voice-panel button,
+.voice-panel label {
+  display: block;
+  margin: 0.25rem 0;
+}
+
+.voice-panel ul {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}

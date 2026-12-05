@@ -1,3 +1,4 @@
+import { VoicePanel } from "./voice/panel";
 import { NetworkSandbox, type Connection } from "./network/client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,7 +31,9 @@ function App() {
     message: "Offline",
   });
   const [network] = useState(() =>
-    new URLSearchParams(location.search).has("network")
+    new URLSearchParams(location.search).has("network") ||
+    (import.meta.env.VITE_BTM_ANDROID_NETWORK === "1" &&
+      !new URLSearchParams(location.search).has("local"))
       ? new NetworkSandbox((status) => {
           controls.clear();
           if (status.id !== undefined) {
@@ -75,7 +78,9 @@ function App() {
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        event.target instanceof HTMLSelectElement
+        event.target instanceof HTMLSelectElement ||
+        (event.target instanceof Element &&
+          event.target.closest(".voice-panel"))
       )
         return;
       const action = keyboard.get(event.code);
@@ -173,7 +178,7 @@ function App() {
       </header>
       <div className="room-tools">
         <p className="room-label">
-          THE BOX <span>·</span> LOCAL ROOM
+          THE BOX <span>·</span> {network ? "NETWORK ROOM" : "LOCAL ROOM"}
         </p>
         {network ? (
           <div className="network-tools">
@@ -194,7 +199,10 @@ function App() {
                 {connection.phase === "offline" ? "Reconnect" : "Connect"}
               </button>
             )}
-            <a href={location.pathname}>Local sandbox</a>
+            <a href="?local">Local sandbox</a>
+            {connection.phase === "connected" && (
+              <VoicePanel network={network} />
+            )}
           </div>
         ) : (
           <>
@@ -336,6 +344,9 @@ function App() {
           </p>
           {hud.disaster.progress && (
             <p>
+              {hud.disaster.phase === "WARNING" && (
+                <b>Wait for the jump cue · </b>
+              )}
               <b aria-label="Synchronized jumps">{hud.disaster.progress}</b>{" "}
               synchronized
             </p>

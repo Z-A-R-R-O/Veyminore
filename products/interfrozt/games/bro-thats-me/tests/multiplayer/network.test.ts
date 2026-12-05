@@ -6,6 +6,7 @@ import { matchMaker } from "@colyseus/core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createServer, type Socket } from "node:net";
 import { startServer } from "../../server/start";
+import type { VoiceService } from "../../server/voice";
 import { SandboxRoom, type SandboxOptions } from "../../server/sandbox-room";
 import { IntentBuffer } from "../../server/intent-buffer";
 import { createSandbox } from "../../src/domain/movement";
@@ -622,5 +623,70 @@ test("real wire rejects malformed, forged and replayed intents and bounds a floo
   await expect.poll(() => a.own().ack).toBeGreaterThan(1);
   expect(a.own().ack).toBeLessThan(100);
   await a.close();
+  await b.close();
+});
+
+test("voice is scoped to the current connection and its grant is removed on leave", async () => {
+  const removed: string[] = [];
+  const grants: string[] = [];
+  const voice: VoiceService = {
+    async issue(member) {
+      return {
+        url: "ws://127.0.0.1:7880",
+        token: `${member.room}/${member.identity}`,
+      };
+    },
+    async activate(member, sid) {
+      if (sid !== "PA_valid") throw new Error("Participant mismatch");
+      grants.push(member.identity);
+    },
+    async remove(member) {
+      removed.push(member.identity);
+    },
+  };
+  const [roomA, roomB] = await Promise.all([
+    createRoom({ voice }),
+    createRoom({ voice }),
+  ]);
+  const a = await join(roomA);
+  const b = await join(roomB);
+  let tokenA: string | undefined;
+  let tokenB: string | undefined;
+  let active: boolean | undefined;
+  let unavailable = false;
+  a.room.onMessage("voice-access", (payload) => {
+    tokenA = payload.token ?? tokenA;
+    unavailable ||= !!payload.unavailable;
+  });
+  a.room.onMessage("voice-active", (payload) => {
+    active = payload.active;
+  });
+  b.room.onMessage("voice-access", (payload) => {
+    tokenB = payload.token;
+  });
+  a.room.send("voice-request", { request: 1, room: roomB, identity: "Blue" });
+  a.room.send("voice-ready", "PA_valid");
+  await wait(120);
+  expect(tokenA).toBeUndefined();
+  expect(grants).toEqual([]);
+  a.room.send("voice-request", 1);
+  await expect.poll(() => tokenA).toMatch(new RegExp(`^btm-${roomA}/bro-0-`));
+  expect(tokenB).toBeUndefined();
+  b.room.send("voice-request", 1);
+  await expect.poll(() => tokenB).toMatch(new RegExp(`^btm-${roomB}/bro-0-`));
+  a.room.send("voice-ready", "PA_valid");
+  await expect.poll(() => active).toBe(true);
+  const identity = tokenA!.split("/")[1];
+  expect(grants).toEqual([identity]);
+  a.room.send("voice-request", 2);
+  await expect.poll(() => unavailable).toBe(true);
+  const resume = a.session().credential;
+  await a.close();
+  await expect.poll(() => removed).toContain(identity);
+  const rejoined = await join(roomA, endpoint, resume);
+  expect(rejoined.session().epoch).toBe(2);
+  await expect.poll(() => rejoined.world().clock).toBeGreaterThan(3);
+  expect(grants).toEqual([identity]);
+  await rejoined.close();
   await b.close();
 });

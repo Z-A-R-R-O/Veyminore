@@ -12,20 +12,26 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "lint": "prettier --check src server tests *.ts *.json index.html",
+    "lint": "prettier --check src server tests scripts *.ts *.json index.html",
     "server:dev": "tsx server/main.ts",
-    "test:network": "vitest run tests/multiplayer"
+    "test:network": "vitest run tests/multiplayer",
+    "android:prepare": "node scripts/prepare-android.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.0",
+    "@capacitor/core": "8.6.0",
     "@colyseus/core": "0.18.30",
     "@colyseus/schema": "5.0.52",
     "@colyseus/sdk": "0.18.10",
     "@colyseus/ws-transport": "0.18.5",
+    "livekit-client": "2.26.2",
+    "livekit-server-sdk": "2.20.1",
     "phaser": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.0",
     "@playwright/test": "1.65.0",
     "@types/node": "24.19.1",
     "@types/react": "19.3.0",
