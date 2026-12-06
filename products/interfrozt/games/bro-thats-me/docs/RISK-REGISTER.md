@@ -23,3 +23,5 @@ All risks provisional, unresolved, owners unassigned. Escalate high risks before
 | R17 | Crash/disconnect loses match | Medium | BTM-006 verifies lobby migration and active-room reconnect. Crash recovery, production drain and rollback remain open T18/T25 |
 
 BTM-009 expands the versus power pool while retaining batch deferral and authoritative fallback. [ADR 0013](decisions/0013-conditional-expanded-powers.md) keeps native TCP loss, physical Android mic capture and permission, two- and four-phone conversations, LiveKit Cloud revocation, physical-device performance and human playtests open. Swap placement and freeze interactions still require human fairness and readability review. C04 remains dependent on live enemies in BTM-010.
+
+BTM-010 exercises the authoritative enemy consumer under [ADR 0014](decisions/0014-conditional-authoritative-enemies.md). Native TCP loss, physical Android microphone permission and capture, two- and four-phone conversations, LiveKit Cloud revocation, physical-device performance and human squad playtests remain open. Human review should assess enemy readability, soft contact and wave density.

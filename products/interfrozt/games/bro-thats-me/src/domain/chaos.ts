@@ -475,6 +475,7 @@ export function advanceChaos(
       bros,
       lava,
       movement,
+      event.spawn ?? [],
     );
     event.spawn = event.spawn?.filter((socket) =>
       allowed.some(({ x, feet }) => x === socket.x && feet === socket.feet),
@@ -523,7 +524,22 @@ export function advanceChaos(
           block.y + block.height,
         ),
     );
-    if (!occupied) {
+    const enemyOccupies = enemy?.bodies?.some(
+      (body) =>
+        overlaps(
+          body.x - body.width / 2,
+          body.x + body.width / 2,
+          block.x,
+          block.x + block.width,
+        ) &&
+        overlaps(
+          body.feet - body.height,
+          body.feet,
+          block.y,
+          block.y + block.height,
+        ),
+    );
+    if (!occupied && !enemyOccupies) {
       event.restored = true;
       restored = event.block;
       event.ends = tick + chaosTicks(rules.recovery, movement.tickRate);
@@ -601,7 +617,7 @@ export function synchronizedCount(
   }).length;
 }
 
-function cancelEvent(
+export function cancelEvent(
   chaos: ChaosState,
   event: ChaosEvent,
   tick: number,

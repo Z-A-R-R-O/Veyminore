@@ -42,3 +42,5 @@ P01, P03 and P04 are eligible in both modes for every living player. P02 still r
 | P08 Everybody Jump! · GLOBAL | All grounded living players, including the owner and grounded riders. Arrange footing before activation | Upward launch at 280 units/s, coalesced for overlapping P08 resolutions. No airborne double jump. If nobody qualifies, consume with a visible cue and no displacement. Upward chevrons and a personal power label distinct from the map challenge |
 
 Unresolved assignments and target eligibility stay server-only. Death clears status and slots. Shield and freeze use authoritative expiry ticks. Blackout conceals the world and power art. The previous BTM-024 versus limitation described above is historical. [Verification](../verification/2026-12-06-btm-009.md)
+
+BTM-010 extends the [enemy eligibility matrix](powerups.md#btm-010-enemy-eligibility). Mega Punch can defeat a two-toughness enemy, Chill Bro can interrupt an enemy attack, and Wrong Place rejects enemy-occupied destinations. The other powers keep player-only targeting.

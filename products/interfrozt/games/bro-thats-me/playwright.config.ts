@@ -26,11 +26,13 @@ export default defineConfig({
     ? [
         viteServer,
         {
-          command: process.env.BTM_CHALLENGE
-            ? "pnpm exec tsx tests/fixtures/challenge-server.ts"
-            : process.env.BTM_DISASTER_E2E
-              ? "pnpm exec tsx tests/fixtures/disaster-server.ts"
-              : "pnpm server:dev",
+          command: process.env.BTM_ENEMY_E2E
+            ? "pnpm exec tsx tests/fixtures/enemy-server.ts"
+            : process.env.BTM_CHALLENGE
+              ? "pnpm exec tsx tests/fixtures/challenge-server.ts"
+              : process.env.BTM_DISASTER_E2E
+                ? "pnpm exec tsx tests/fixtures/disaster-server.ts"
+                : "pnpm server:dev",
           url: `http://127.0.0.1:${process.env.BTM_PORT ?? "2567"}/sandbox`,
         },
       ]

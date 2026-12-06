@@ -48,6 +48,14 @@ export type Fighter = {
   shieldUntil: number;
   swing: Swing | null;
 };
+export type EnemyStrike = { actor: number; enemy: number; direction: -1 | 1 };
+export type EnemyTarget = {
+  id: number;
+  x: number;
+  feet: number;
+  width: number;
+  height: number;
+};
 export type Hit = {
   attacker: number;
   victim: number;
@@ -133,6 +141,8 @@ export function resolvePunches(
   rules: CombatTuning,
   instant?: readonly { owner: number; direction: -1 | 1 }[],
   surfaces: readonly Surface[] = room.surfaces,
+  enemies: readonly EnemyTarget[] = [],
+  enemyStrikes: EnemyStrike[] = [],
 ): Hit[] {
   const hits: Hit[] = [];
   // Collect from the same positions. Knockback and locks cannot erase a trade.
@@ -174,6 +184,27 @@ export function resolvePunches(
         y,
       });
       connected.push(victim);
+    }
+    for (const enemy of enemies) {
+      const key = -enemy.id;
+      if (swing.hitIds.includes(key)) continue;
+      const forward = (enemy.x - bro.x) * swing.direction;
+      const hand = bro.x + (swing.direction * movement.width) / 2;
+      const contact = enemy.x - (swing.direction * enemy.width) / 2;
+      if (
+        forward <= 0 ||
+        forward >= (movement.width + enemy.width) / 2 + rules.reach ||
+        y + rules.strikeHalfHeight <= enemy.feet - enemy.height ||
+        y - rules.strikeHalfHeight >= enemy.feet ||
+        targetBlocked(hand, contact, y, surfaces)
+      )
+        continue;
+      connected.push(key);
+      enemyStrikes.push({
+        actor: attacker,
+        enemy: enemy.id,
+        direction: swing.direction,
+      });
     }
     if (connected.length && !instant)
       bro.fighter.swing = { ...swing, hitIds: [...swing.hitIds, ...connected] };

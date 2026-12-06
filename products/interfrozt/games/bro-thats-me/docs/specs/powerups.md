@@ -52,3 +52,18 @@ Acceptance: 2–4 distinct private slots, no leak to remote clients, zero-energy
 ## BTM-009 implementation
 
 P01–P08 run through the existing nonce-gated pipeline. Target selection and reciprocal-placement validation run server-side on the activation tick. An invalid manual swap retains the slot, and expiry retries against the current arena before falling back to the bounded hop. Manual use requires positive energy and an unlocked USE, including the temporary Chill Bro lock. Forced activation ignores those locks. The activation loop processes stable player indices. Normal punch contacts precede simultaneous power resolution. Mega Punch contacts resolve after statuses are applied, and repeated global launches share one launch speed per target. See the [implemented eligibility matrix and tuning](power-catalog.md#btm-009-implemented-expansion).
+
+## BTM-010 enemy eligibility
+
+| Power | Enemy interaction |
+|---|---|
+| P01 Mega Punch | Eligible enemy hit with two toughness damage and the shared caps on surviving contacts |
+| P02 Group Hug | Player teammates only |
+| P03 Rocket Bro | Authoritative movement and terrain remain unchanged. Ordinary enemy bodies are soft, and a telegraphed enemy attack can contact the launched player |
+| P04 Banana Bro | Player slip only in this slice |
+| P05 Wrong Place | Living players only. Enemy occupancy invalidates the proposed destination |
+| P06 Chill Bro | Nearby enemies use the existing 112-unit radius, 750 ms duration and 1.5-second post-freeze immunity. An interrupted attack must telegraph again after recovery |
+| P07 Not Today | Player Punch and Mega Punch only |
+| P08 Everybody Jump! | Grounded living players only. No manual squad-jump credit |
+
+Freeze preserves gravity and external impulses for players and enemies. Enemy attack interruption never grants hazard protection.

@@ -5,7 +5,7 @@ import {
   type ActivationPolicy,
   type PowerId,
 } from "./power-catalog";
-import { applyImpulse, type CombatTuning } from "./combat";
+import { applyImpulse, type CombatTuning, type EnemyTarget } from "./combat";
 import { room } from "./room";
 import { overlaps, type Surface } from "./terrain";
 
@@ -164,6 +164,7 @@ type PowerArena = {
   surfaces: readonly Surface[];
   lava: readonly Lava[];
   movement: MovementTuning;
+  enemyBodies?: readonly EnemyTarget[];
 };
 
 function swapCandidates(
@@ -198,6 +199,15 @@ function swapCandidates(
       ) &&
       !lava.some(
         (tile) => crosses(tile) && bottom >= tile.y - 1e-7 && top < tile.y + 8,
+      ) &&
+      !arena.enemyBodies?.some(
+        (body) =>
+          overlaps(
+            left,
+            right,
+            body.x - body.width / 2,
+            body.x + body.width / 2,
+          ) && overlaps(top, bottom, body.feet - body.height, body.feet),
       ) &&
       !bros.some(
         (bro, id) =>

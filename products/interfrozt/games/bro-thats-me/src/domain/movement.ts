@@ -1,10 +1,19 @@
-import { difficultyRules, type Difficulty } from "./difficulty";
-import type { EnemyStatus } from "./invasion";
+import { difficultyRules, intensity, type Difficulty } from "./difficulty";
+import {
+  claimInvasion,
+  damageEnemies,
+  enemyCatalog,
+  freezeEnemies,
+  stepEnemies,
+  type EnemyState,
+} from "./enemies";
+import { invasionSocketsFor, type EnemyStatus } from "./invasion";
 import { room } from "./room";
 import {
   advanceChaos,
   arenaTerrain,
   cancelChaos,
+  cancelEvent,
   chaosTuning,
   cloneChaos,
   createChaos,
@@ -30,6 +39,7 @@ import {
   resolvePunches,
   updatePunches,
   type Fighter,
+  type EnemyStrike,
   type Hit,
 } from "./combat";
 
@@ -102,6 +112,7 @@ export type Sandbox = {
   eliminations: readonly Elimination[];
   powers: PowerState;
   chaos: ChaosState;
+  enemies?: EnemyState;
 };
 
 export const neutralIntent: Intent = { move: 0, jump: false };
@@ -358,6 +369,31 @@ function eliminate(
   return deaths;
 }
 
+export function sweepBody(
+  bro: Bro,
+  tuning: MovementTuning,
+  rules: typeof combatTuning,
+  surfaces: readonly Surface[],
+) {
+  const terrain = surfaces.map(({ x, y, width, height }) => ({
+    left: x,
+    right: x + width,
+    top: y,
+    bottom: y + height,
+  }));
+  bro.knockX = approach(
+    bro.knockX,
+    0,
+    rules.impulseDeceleration / tuning.tickRate,
+  );
+  bro.vy = Math.min(
+    tuning.maxFallSpeed,
+    bro.vy + tuning.gravity / tuning.tickRate,
+  );
+  horizontal([bro], tuning, [neutralIntent], [false], terrain);
+  vertical([bro], tuning, terrain);
+}
+
 // Shared motion kernel. Prediction uses a copy and never advances combat or the room.
 export function advanceMotion(
   bros: Bro[],
@@ -491,6 +527,39 @@ export function stepSandbox(
     fighter: { ...bro.fighter },
   }));
   const chaos = cloneChaos(state.chaos);
+  const enemies =
+    !state.lobby && state.enemies
+      ? ({
+          ...state.enemies,
+          active: state.enemies.active.map((entity) => ({
+            ...entity,
+            fighter: { ...entity.fighter },
+          })),
+          deaths: [...state.enemies.deaths],
+        } satisfies EnemyState)
+      : undefined;
+  const beforeArena = arenaTerrain(chaos, state.lava, state.lobby);
+  const targets = () =>
+    enemies?.active.flatMap((entity) =>
+      entity.life === "ALIVE"
+        ? [
+            {
+              ...enemyCatalog[entity.kind],
+              id: entity.id,
+              x: entity.x,
+              feet: entity.feet,
+            },
+          ]
+        : [],
+    );
+  if (enemies)
+    enemy = {
+      liveCount: enemies.active.length,
+      completedSerial:
+        tick >= enemies.acknowledgementAt ? enemies.claimed : undefined,
+      surfaces: beforeArena.surfaces,
+      bodies: targets(),
+    };
   const restored = advanceChaos(
     chaos,
     bros,
@@ -534,6 +603,7 @@ export function stepSandbox(
     powers.slippedUntil,
     powerRules.slipTraction,
   );
+  const enemyStrikes: EnemyStrike[] = [];
   const hits = resolvePunches(
     bros,
     tick,
@@ -541,7 +611,10 @@ export function stepSandbox(
     rules,
     undefined,
     arena.surfaces,
+    targets(),
+    enemyStrikes,
   );
+  if (enemies) damageEnemies(enemies, enemyStrikes, tick, tuning, rules);
   const eliminations = state.lobby ? [] : eliminate(bros, arena.lava, tuning);
   const phase =
     !state.lobby &&
@@ -560,6 +633,7 @@ export function stepSandbox(
       eliminations,
       phase,
       powers: cleared,
+      ...(enemies ? { enemies: { ...enemies, active: [] } } : {}),
       chaos,
     };
   }
@@ -568,25 +642,31 @@ export function stepSandbox(
   activatePowers(powers, bros, intents, tick, tuning, powerRules, {
     ...arena,
     movement: tuning,
+    enemyBodies: targets(),
   });
   const mega = powers.events.filter(
     ({ id }) => powerCatalog[id].effect === "strike",
   );
   if (mega.length) {
+    const strikes: EnemyStrike[] = [];
+    const megaRules = {
+      ...rules,
+      reach: powerRules.megaReach,
+      strikeHalfHeight: powerRules.megaHalfHeight,
+      horizontalImpulse: powerRules.megaHorizontal,
+      verticalImpulse: powerRules.megaVertical,
+    };
     const contacts = resolvePunches(
       bros,
       tick,
       tuning,
-      {
-        ...rules,
-        reach: powerRules.megaReach,
-        strikeHalfHeight: powerRules.megaHalfHeight,
-        horizontalImpulse: powerRules.megaHorizontal,
-        verticalImpulse: powerRules.megaVertical,
-      },
+      megaRules,
       mega,
       arena.surfaces,
+      targets(),
+      strikes,
     );
+    if (enemies) damageEnemies(enemies, strikes, tick, tuning, megaRules, true);
     hits.push(...contacts);
     for (const event of mega) {
       event.targets = contacts
@@ -604,8 +684,49 @@ export function stepSandbox(
     tuning.tickRate,
     powerRules,
     undefined,
-    { ...arena, movement: tuning },
+    { ...arena, movement: tuning, enemyBodies: targets() },
   );
+  // Claim on a validated activation tick. Player movement may have occupied a socket
+  // since the director's first check, so only revalidate already announced positions.
+  if (
+    enemies &&
+    chaos.event?.id === "C04" &&
+    chaos.event.phase === "ACTIVE" &&
+    chaos.event.starts === tick
+  ) {
+    const event = chaos.event;
+    const options = {
+      liveCount: enemies.active.filter((entity) => entity.life === "ALIVE")
+        .length,
+      bodies: targets(),
+      surfaces: arena.surfaces,
+    };
+    event.spawn = invasionSocketsFor(
+      options,
+      difficulty?.enemyCap ?? 0,
+      intensity(tick, tuning.tickRate),
+      bros,
+      arena.lava,
+      tuning,
+      event.spawn ?? [],
+    );
+    if (event.spawn.length)
+      claimInvasion(enemies, chaos, tick, tuning.tickRate);
+    else cancelEvent(chaos, event, tick, chaosRules);
+  }
+  const displaced = enemies
+    ? (freezeEnemies(enemies, powers.events, tick, tuning.tickRate, powerRules),
+      stepEnemies(
+        enemies,
+        bros,
+        chaos,
+        tick,
+        tuning,
+        rules,
+        arena.surfaces,
+        arena.lava,
+      ))
+    : new Set<number>();
   resolveChallenge(
     chaos,
     bros,
@@ -617,8 +738,9 @@ export function stepSandbox(
     chaosRules,
     intents,
     connected,
-    new Set(
-      powers.events.flatMap((event) =>
+    new Set([
+      ...displaced,
+      ...powers.events.flatMap((event) =>
         event.id === "P05" || event.id === "P08"
           ? [
               ...event.targets,
@@ -626,7 +748,17 @@ export function stepSandbox(
             ]
           : [],
       ),
-    ),
+    ]),
   );
-  return { ...state, tick, bros, hits, eliminations, phase, powers, chaos };
+  return {
+    ...state,
+    tick,
+    bros,
+    hits,
+    eliminations,
+    phase,
+    powers,
+    chaos,
+    ...(enemies ? { enemies } : {}),
+  };
 }

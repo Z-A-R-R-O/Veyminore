@@ -16,6 +16,7 @@ import {
 import { room } from "../domain/room";
 import { arenaTerrain, isBlackout } from "../domain/chaos";
 import { blockIds, mutableBlocks } from "../domain/terrain";
+import { enemyCatalog } from "../domain/enemies";
 import type { PowerEvent } from "../domain/powers";
 
 const ink = 0x29233e;
@@ -159,6 +160,7 @@ class LocalRoom extends Phaser.Scene {
   private state: Sandbox;
   private bursts: Burst[] = [];
   private effects!: Phaser.GameObjects.Graphics;
+  private enemyArt!: Phaser.GameObjects.Graphics;
   private powerArt!: Phaser.GameObjects.Graphics;
   private flashes: PowerFlash[] = [];
   private arenaArt!: Phaser.GameObjects.Graphics;
@@ -209,6 +211,7 @@ class LocalRoom extends Phaser.Scene {
     this.eventArt = this.add.graphics().setDepth(room.height + 3);
     this.darkness = this.add.graphics().setDepth(room.height + 4);
     this.effects = this.add.graphics().setDepth(room.height + 1);
+    this.enemyArt = this.add.graphics().setDepth(room.height);
     this.powerArt = this.add.graphics().setDepth(room.height + 2);
     this.controls.readUseNonce = (owner) =>
       this.network
@@ -217,6 +220,7 @@ class LocalRoom extends Phaser.Scene {
     this.characters = room.cast.map(() => this.add.graphics());
     this.paintTerrain();
     this.paintCharacters();
+    this.paintEnemies();
     this.paintDisaster();
     this.publishHud();
   }
@@ -284,6 +288,7 @@ class LocalRoom extends Phaser.Scene {
       this.accumulatedMs -= tickMs;
     }
     this.paintCharacters();
+    this.paintEnemies();
     this.paintBursts();
     this.paintPowers();
     this.paintTerrain();
@@ -428,6 +433,75 @@ class LocalRoom extends Phaser.Scene {
     }
   }
 
+  private paintEnemies() {
+    const art = this.enemyArt.clear();
+    const { tick, enemies, chaos } = this.state;
+    if (isBlackout(chaos)) return;
+    for (const enemy of enemies?.active ?? []) {
+      const { x, feet, kind, facing, state, toughness, until } = enemy;
+      const { width, height } = enemyCatalog[kind];
+      const top = feet - height;
+      const frozen = tick < enemy.fighter.frozenUntil;
+      const color = frozen ? 0x8fddf6 : kind === "E01" ? 0xdc7c81 : 0xb684dd;
+      if (state === "TELEGRAPH" || state === "ATTACK") {
+        const length = kind === "E02" ? 115 : 34;
+        const start = x + (facing * width) / 2;
+        const end = start + facing * length;
+        art
+          .lineStyle(state === "ATTACK" ? 7 : 3, 0xa52a35)
+          .lineBetween(start, feet - 8, end, feet - 8);
+        art
+          .fillStyle(0xa52a35)
+          .fillTriangle(
+            end,
+            feet - 8,
+            end - facing * 13,
+            feet - 20,
+            end - facing * 13,
+            feet + 1,
+          );
+      }
+      art
+        .fillStyle(ink)
+        .fillRoundedRect(x - width / 2 - 2, top - 2, width + 4, height + 2, 12);
+      art
+        .fillStyle(color, state === "SPAWN_WARNING" ? 0.65 : 1)
+        .fillRoundedRect(x - width / 2, top, width, height - 2, 10);
+      art.fillStyle(0xfff9ed);
+      for (const side of [-1, 1]) {
+        const eye = x + facing * 4 + side * 7;
+        art.fillTriangle(
+          eye - 5,
+          top + 13,
+          eye + 5,
+          top + 10,
+          eye + facing * 2,
+          top + 23,
+        );
+      }
+      art.fillStyle(ink).fillRoundedRect(x - 6, feet - 12, 12, 4, 2);
+      for (let i = 0; i < toughness; i++)
+        art
+          .fillStyle(0xfff1a3)
+          .fillCircle(x + (2 * i - toughness + 1) * 5, top - 9, 3);
+      if (state === "TELEGRAPH")
+        art
+          .lineStyle(3, 0xffeb87)
+          .strokeCircle(x, top + 12, 12 + Math.min(9, (until - tick) / 10));
+    }
+    for (const death of enemies?.deaths ?? []) {
+      const age = tick - death.tick;
+      if (age < 0 || age > 45) continue;
+      art
+        .lineStyle(4, 0xffd877, 1 - age / 46)
+        .strokeCircle(
+          death.x,
+          Math.min(room.height - 20, death.feet - 20),
+          12 + age / 2,
+        );
+    }
+  }
+
   private paintDisaster() {
     const art = this.eventArt.clear();
     const shade = this.darkness.clear();
@@ -443,9 +517,24 @@ class LocalRoom extends Phaser.Scene {
         shade.fillEllipse(bro.x - 9 + bro.facing * 3, bro.feet - 49, 14, 19);
         shade.fillEllipse(bro.x + 10 + bro.facing * 3, bro.feet - 49, 14, 19);
       }
+      for (const enemy of this.state.enemies?.active ?? []) {
+        const y = enemy.feet - enemyCatalog[enemy.kind].height + 15;
+        shade
+          .fillStyle(0xff434e)
+          .fillEllipse(enemy.x - 7, y, 9, 12)
+          .fillEllipse(enemy.x + 7, y, 9, 12);
+      }
       return;
     }
     const event = this.state.chaos.event;
+    if (event?.id === "C04" && event.phase === "WARNING") {
+      for (const { x, feet } of event.spawn ?? []) {
+        art.lineStyle(3, 0xb43c54).strokeEllipse(x, feet - 3, 56, 14);
+        art
+          .fillStyle(0xb43c54)
+          .fillTriangle(x, feet - 14, x - 9, feet - 30, x + 9, feet - 30);
+      }
+    }
     if (event?.id === "C06") {
       const x = room.width / 2;
       const y = 287;

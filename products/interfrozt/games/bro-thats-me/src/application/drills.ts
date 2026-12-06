@@ -1,3 +1,4 @@
+import { createEnemies, makeEnemy } from "../domain/enemies";
 import { announceChaos, chaosTuning, type ChaosId } from "../domain/chaos";
 import type { Intent } from "../domain/movement";
 import { issuePower, toTicks } from "../domain/powers";
@@ -34,6 +35,11 @@ export const drills = [
   ["freeze", "Power drill: freeze a nearby Bro"],
   ["shield", "Power drill: block Mega Punch"],
   ["power-jump", "Power drill: forced jump"],
+  ["enemy-smol", "Enemy drill: Smol chase and punches"],
+  ["enemy-zoomie", "Enemy drill: Zoomie dash"],
+  ["enemy-freeze", "Enemy drill: Chill Bro vs Zoomie"],
+  ["enemy-lava", "Enemy drill: Smol pushed into lava"],
+  ["enemy-dark", "Enemy drill: Lights Out eyes"],
   ["blackout", "Disaster: Lights Out"],
   ["floor-gap", "Disaster: Floor Betrayal and restore"],
   ["floor-lava", "Disaster: Floor Lottery"],
@@ -84,6 +90,29 @@ export function startDrill(drill: Drill, seed = 1): Sandbox {
     ];
     for (const [id, x] of [225, 410, 570, 860].entries()) {
       Object.assign(state.bros[id], { x, feet: 428, grounded: false });
+    }
+  }
+  if (drill.startsWith("enemy-")) {
+    const enemy = makeEnemy(
+      1,
+      drill === "enemy-zoomie" || drill === "enemy-freeze" ? "E02" : "E01",
+      drill === "enemy-lava" ? 197 : 660,
+      448,
+      0,
+      0,
+    );
+    state.enemies = { ...createEnemies(), active: [enemy], nextId: 2 };
+    Object.assign(gold, {
+      x: drill === "enemy-lava" ? 150 : drill === "enemy-smol" ? 500 : 820,
+      feet: 448,
+      facing: drill === "enemy-lava" || drill === "enemy-smol" ? 1 : -1,
+    });
+    Object.assign(green, { x: 105, feet: 448 });
+    Object.assign(blue, { x: 343, feet: 448 });
+    if (drill === "enemy-smol") gold.x = 545;
+    if (drill === "enemy-freeze") {
+      gold.x = 754;
+      issuePower(state.powers, 0, "P06", 0, 1680);
     }
   }
   configurePowerDrill(state, drill);
@@ -193,6 +222,7 @@ function configurePowerDrill(state: Sandbox, drill: Drill) {
 
 const chaosDrills: Partial<Record<Drill, ChaosId>> = {
   blackout: "C01",
+  "enemy-dark": "C01",
   "floor-gap": "C02",
   "floor-lava": "C03",
   "jump-success": "C05",

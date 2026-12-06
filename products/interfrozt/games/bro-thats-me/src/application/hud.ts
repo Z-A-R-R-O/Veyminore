@@ -95,12 +95,16 @@ export function readHud(state: Sandbox, selected: number): Hud {
                       ? "Eyes only."
                       : event.id === "C02"
                         ? "Mind the gap."
-                        : "Stay off the lava."
+                        : event.id === "C04"
+                          ? "Enemy wave incoming!"
+                          : "Stay off the lava."
                     : event.result === "left open"
                       ? "Gap stays open this round."
                       : event.id === "C02" && !event.restored
                         ? "Waiting for a clear floor."
-                        : "All clear.",
+                        : event.id === "C04"
+                          ? "Wave deployed. Enemies are still active."
+                          : "All clear.",
           stillness:
             event.id === "C06"
               ? Math.min(3, (event.stillTicks ?? 0) / sandboxTuning.tickRate)

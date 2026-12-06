@@ -48,3 +48,5 @@ BTM-024 browser evidence includes private local switching, touch activation, for
 BTM-025 regression and browser evidence is in the [verification record](verification/2026-12-05-btm-025.md).
 
 BTM-009 extends T06–T10, T12–T14, T19, T20 and T30 locally and over private sockets where noted in the [verification record](verification/2026-12-06-btm-009.md). Human readability, native transport loss, integrated device and performance contracts remain open.
+
+BTM-010 extends T03–T05, T08–T15, T18–T20, T24, T25 and T30 for the local contracts and shared transport noted in the [verification record](verification/2026-12-06-btm-010.md). Physical, provider, native transport and group-playtest gates remain open.

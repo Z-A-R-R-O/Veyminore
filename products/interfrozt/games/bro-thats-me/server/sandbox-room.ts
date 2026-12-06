@@ -1,3 +1,4 @@
+import { createEnemies, projectEnemy } from "../src/domain/enemies";
 import { difficultyRules } from "../src/domain/difficulty";
 import {
   blockStates,
@@ -54,6 +55,7 @@ type Seat = {
 export type SandboxOptions = {
   // Operator-supplied initial conditions for real-transport integration tests.
   initial?: () => Sandbox;
+  seedSource?: () => number;
   observeInput?: (
     roomId: string,
     player: number,
@@ -108,7 +110,9 @@ export class SandboxRoom extends Room {
     this.freshMatch =
       options.initial ??
       (() =>
-        createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true }));
+        createSandbox(options.seedSource?.() ?? randomBytes(4).readUInt32LE(), {
+          chaosEnabled: true,
+        }));
     this.simulation = this.freshMatch();
     this.configureDirector = !options.privateMatch && !options.initial;
     this.movementRules = options.movementRules ?? sandboxTuning;
@@ -500,8 +504,10 @@ export class SandboxRoom extends Room {
         } else seat?.input.release();
       }
       this.simulation = { ...this.freshMatch!(), mode: lobby.mode };
-      if (this.configureDirector)
+      if (this.configureDirector) {
         configureDifficulty(this.simulation, lobby.difficulty);
+        this.simulation.enemies = createEnemies();
+      }
       this.simulation.bros = this.simulation.bros.map((bro, id) => ({
         ...bro,
         life: this.matchRoster.includes(id) ? "ALIVE" : "GHOST",
@@ -667,6 +673,13 @@ export class SandboxRoom extends Room {
         transitions: state.chaos.records.slice(-4),
       },
       terrain: this.trackTerrain(),
+      ...(state.enemies
+        ? {
+            enemies: state.enemies.active.map(projectEnemy),
+            enemyDeaths: state.enemies.deaths,
+            enemiesDefeated: state.enemies.defeated,
+          }
+        : {}),
       lava: state.lava,
       peels: state.powers.peels.map(({ x, y, landed }) => ({ x, y, landed })),
       nextPower: state.powers.nextAt,

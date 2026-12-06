@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-010 checkpoint — 2026-12-06
+
+Added authoritative Smol and Zoomie, multi-hit combat, terrain deaths, bounded spawn waves and live C04 in private matches. [Verification](verification/2026-12-06-btm-010.md)
+
 ## BTM-009 checkpoint — 2026-12-06
 
 Added Wrong Place, Chill Bro, Not Today and Everybody Jump! with safe swaps, bounded statuses and no synthetic squad jump credit. Four-player versus now has a viable unique batch. [Verification](verification/2026-12-06-btm-009.md)

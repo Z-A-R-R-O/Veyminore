@@ -1,3 +1,5 @@
+import { overlaps, type Surface } from "./terrain";
+import type { EnemyTarget } from "./combat";
 import type { Bro, Lava, MovementTuning } from "./movement";
 
 export const invasionSockets = [
@@ -10,6 +12,8 @@ export const invasionSockets = [
 export type EnemyStatus = {
   liveCount: number;
   completedSerial?: number;
+  bodies?: readonly EnemyTarget[];
+  surfaces?: readonly Surface[];
 };
 
 export function invasionSocketsFor(
@@ -19,6 +23,7 @@ export function invasionSocketsFor(
   bros: readonly Bro[],
   lava: readonly Lava[],
   movement: MovementTuning,
+  warned: readonly { x: number; feet: number }[] = invasionSockets,
 ) {
   if (!enemy || !Number.isSafeInteger(enemy.liveCount) || enemy.liveCount < 0)
     return [];
@@ -27,9 +32,30 @@ export function invasionSocketsFor(
     0,
     Math.min(2 + tier, living + 1, cap - enemy.liveCount),
   );
-  return invasionSockets
+  return warned
     .filter(
       ({ x, feet }) =>
+        (!enemy.surfaces ||
+          enemy.surfaces.some(
+            (surface) =>
+              surface.y === feet &&
+              surface.x <= x - 25 &&
+              surface.x + surface.width >= x + 25,
+          )) &&
+        !enemy.surfaces?.some(
+          (surface) =>
+            overlaps(x - 25, x + 25, surface.x, surface.x + surface.width) &&
+            overlaps(feet - 44, feet, surface.y, surface.y + surface.height),
+        ) &&
+        !enemy.bodies?.some(
+          (body) =>
+            overlaps(
+              x - 25,
+              x + 25,
+              body.x - body.width / 2,
+              body.x + body.width / 2,
+            ) && overlaps(feet - 44, feet, body.feet - body.height, body.feet),
+        ) &&
         !lava.some(
           (tile) =>
             feet >= tile.y &&

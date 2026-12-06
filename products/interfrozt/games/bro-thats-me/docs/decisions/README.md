@@ -18,3 +18,5 @@ User-selected product direction is not an implementation pass. Historical ADRs p
 | [0012 Conditional chaos director](0012-conditional-chaos-director.md) | Proposed for BTM-008 only |
 
 - [BTM-009 conditional catalog scope](0013-conditional-expanded-powers.md)
+
+- [BTM-010 conditional enemy scope](0014-conditional-authoritative-enemies.md)

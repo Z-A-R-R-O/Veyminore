@@ -441,6 +441,20 @@ export class NetworkSandbox {
       bro.x = a.x + (b.x - a.x) * mix;
       bro.feet = a.feet + (b.feet - a.feet) * mix;
     }
+    for (const enemy of state.enemies?.active ?? []) {
+      const a = before.enemies?.find(({ id }) => id === enemy.id);
+      const b = after.enemies?.find(({ id }) => id === enemy.id);
+      if (
+        !a ||
+        !b ||
+        a.state !== b.state ||
+        enemy.state !== b.state ||
+        before.terrain.revision !== latest.world.terrain.revision
+      )
+        continue;
+      enemy.x = a.x + (b.x - a.x) * mix;
+      enemy.feet = a.feet + (b.feet - a.feet) * mix;
+    }
     return state;
   }
 

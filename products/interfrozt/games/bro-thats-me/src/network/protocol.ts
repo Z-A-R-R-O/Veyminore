@@ -1,3 +1,4 @@
+import type { PublicEnemy, EnemyDeath } from "../domain/enemies";
 import type { Difficulty, difficultyRules } from "../domain/difficulty";
 import type { Bro, Elimination, Lava, Move, Sandbox } from "../domain/movement";
 import type { Fighter, Hit } from "../domain/combat";
@@ -89,6 +90,9 @@ export type Snapshot = {
     revision: number;
     blocks: Readonly<Record<BlockId, BlockState>>;
   };
+  enemies?: PublicEnemy[];
+  enemyDeaths?: EnemyDeath[];
+  enemiesDefeated?: number;
   lava: readonly Lava[];
   peels: Pick<Peel, "x" | "y" | "landed">[];
   nextPower: number | null;

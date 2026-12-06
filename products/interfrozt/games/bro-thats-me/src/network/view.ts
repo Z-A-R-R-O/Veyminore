@@ -1,3 +1,4 @@
+import { createEnemies, makeEnemy } from "../domain/enemies";
 import {
   createSandbox,
   advanceMotion,
@@ -24,6 +25,26 @@ export function acceptsWorld(
 export function frameState(world: Snapshot, owner: Owner | null) {
   const state = createSandbox(0, { lava: world.lava, powersEnabled: false });
   state.tick = world.tick;
+  if (world.enemies) {
+    state.enemies = {
+      ...createEnemies(),
+      active: world.enemies.map((enemy) => {
+        const { frozenUntil, ...visible } = enemy;
+        const body = makeEnemy(
+          enemy.id,
+          enemy.kind,
+          enemy.x,
+          enemy.feet,
+          enemy.until,
+          enemy.spawnSerial,
+        );
+        body.fighter.frozenUntil = frozenUntil;
+        return { ...body, ...visible };
+      }),
+      defeated: world.enemiesDefeated ?? 0,
+      deaths: world.enemyDeaths ?? [],
+    };
+  }
   state.lobby = world.lobby;
   state.phase = world.phase;
   state.chaos.director = world.chaos.configuration?.difficulty;
