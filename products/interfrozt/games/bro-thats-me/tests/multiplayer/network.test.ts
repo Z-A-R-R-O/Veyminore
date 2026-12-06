@@ -4,7 +4,7 @@ import { sandboxTuning } from "../../src/domain/movement";
 import { Client, type Room } from "@colyseus/sdk";
 import { matchMaker } from "@colyseus/core";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { createServer, type Socket } from "node:net";
+import { relay } from "./tcp-relay";
 import { startServer } from "../../server/start";
 import type { VoiceService } from "../../server/voice";
 import { SandboxRoom, type SandboxOptions } from "../../server/sandbox-room";
@@ -392,52 +392,6 @@ test("expiry retires a seat, input silence releases movement and payload bound d
   await b.close();
 });
 
-async function relay(rtt: number, jitter: number) {
-  const sockets = new Set<Socket>();
-  let seed = 81523;
-  const proxy = createServer(async (incoming) => {
-    const { createConnection } = await import("node:net");
-    const outgoing = createConnection(port, "127.0.0.1");
-    sockets.add(incoming);
-    sockets.add(outgoing);
-    for (const [from, to] of [
-      [incoming, outgoing],
-      [outgoing, incoming],
-    ] as const) {
-      let lastAt = 0;
-      from.on("data", (bytes) => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        const offset = (seed / 4294967296 - 0.5) * jitter;
-        const now = performance.now();
-        lastAt = Math.max(lastAt, now + rtt / 2 + offset);
-        setTimeout(
-          () => {
-            if (!to.destroyed) to.write(bytes);
-          },
-          Math.max(0, lastAt - now),
-        );
-      });
-      from.on("end", () => setTimeout(() => to.end(), rtt + jitter));
-      from.on("close", () => {
-        sockets.delete(from);
-        if (!to.destroyed) to.end();
-      });
-      from.on("error", () => to.destroy());
-    }
-  });
-  await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
-  const address = proxy.address();
-  if (!address || typeof address === "string")
-    throw new Error("Relay did not listen");
-  return {
-    endpoint: `http://127.0.0.1:${address.port}`,
-    close: () => {
-      for (const socket of sockets) socket.destroy();
-      proxy.close();
-    },
-  };
-}
-
 test.each([
   [0, 0],
   [50, 0],
@@ -446,7 +400,7 @@ test.each([
 ])(
   "real TCP connections converge at %ims added RTT and %ims jitter spread",
   async (rtt, jitter) => {
-    const route = rtt ? await relay(rtt, jitter) : null;
+    const route = rtt ? await relay(port, rtt, jitter) : null;
     const id = await createRoom({
       initial() {
         const state = onFloor(850, 850);

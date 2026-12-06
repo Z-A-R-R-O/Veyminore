@@ -1,4 +1,4 @@
-export const roomProtocol = "1";
+export const roomProtocol = "2";
 export const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const codePattern = new RegExp(`^[${codeAlphabet}]{6}$`);
 export const colors = ["Gold", "Green", "Pink", "Blue"] as const;

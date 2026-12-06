@@ -12,7 +12,7 @@ BTM-001, BTM-002, BTM-005, BTM-024 and BTM-025 have local verification evidence.
 | BTM-003 | P0 | Authoritative two-client spike; movement, clock, stacking, reconnect, secret projection. Core proof verified. TCP packet-loss validation remains open. [Results](verification/2026-12-05-btm-003.md) | 002,005,024 |
 | BTM-004 | P0 | LiveKit sandbox checkpoint. Physical two- and four-device gate pending. [Results](verification/2026-12-05-btm-004.md) | 003 |
 | BTM-006 | P1 | Private room and playable lobby checkpoint under [ADR 0010](decisions/0010-conditional-private-room-prototype.md). [Verification](verification/2026-12-05-btm-006.md) | 003 |
-| BTM-007 | P1 | C01–C03 map events, warning and safe restore, all clients agree | 025,003 |
+| BTM-007 | P1 | C01–C03 private-room checkpoint under [ADR 0011](decisions/0011-conditional-networked-map-disasters.md). [Verification](verification/2026-12-06-btm-007.md) | 025,003,006 |
 | BTM-008 | P1 | C04–C06 director, escalation, S01/S02 timing and failure policies | 007 |
 | BTM-009 | P1 | P01–P08 unique secret batch, nonce, forced fallback, expiration, caps | 024,003 |
 | BTM-010 | P1 | E01/E02 multi-hit enemies, attack telegraphs, spawn limits; E03 stretch | 005,007 |

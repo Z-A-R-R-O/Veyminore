@@ -3,7 +3,11 @@ import { issuePower } from "../../src/domain/powers";
 import { Client, type Room } from "@colyseus/sdk";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { startServer } from "../../server/start";
-import type { Lobby, LobbyAction } from "../../src/network/lobby";
+import {
+  roomProtocol,
+  type Lobby,
+  type LobbyAction,
+} from "../../src/network/lobby";
 import type { Owner, Session, Snapshot } from "../../src/network/protocol";
 
 const endpoint = "http://127.0.0.1:2672";
@@ -51,7 +55,7 @@ afterAll(async () => {
   await server?.server.gracefullyShutdown(false);
 });
 
-const request = (path = "", version = "1") =>
+const request = (path = "", version = roomProtocol) =>
   fetch(endpoint + "/private" + path, {
     method: "POST",
     headers: { "X-BTM-Protocol": version },
@@ -67,7 +71,7 @@ async function connect(
   access: { ticket: string } | { resume: string },
 ) {
   const room = await new Client(endpoint).joinById(roomId, {
-    version: "1",
+    version: roomProtocol,
     ...access,
   });
   room.reconnection.enabled = false;
@@ -126,28 +130,28 @@ test("separate private rooms retry a code collision and isolate invitation, cred
   expect(b.lobby().code).toBe("BBBBBB");
   expect(inviteA.roomId).not.toBe(inviteB.roomId);
   expect((await request("/INVALID")).status).toBe(404);
-  expect((await request("/AAAAAA", "2")).status).toBe(426);
+  expect((await request("/AAAAAA", "999")).status).toBe(426);
   await expect(
     new Client(endpoint).joinById(inviteA.roomId, {
-      version: "1",
+      version: roomProtocol,
       code: "AAAAAA",
     }),
   ).rejects.toThrow(/invitation/);
   await expect(
     new Client(endpoint).joinById(inviteA.roomId, {
-      version: "2",
+      version: "999",
       ticket: inviteA.ticket,
     }),
   ).rejects.toThrow(/protocol/);
   await expect(
     new Client(endpoint).joinById(inviteA.roomId, {
-      version: "1",
+      version: roomProtocol,
       ticket: inviteA.ticket,
     }),
   ).rejects.toThrow(/invitation/);
   await expect(
     new Client(endpoint).joinById(inviteB.roomId, {
-      version: "1",
+      version: roomProtocol,
       resume: a.session().credential,
     }),
   ).rejects.toThrow(/Reservation/);
@@ -294,7 +298,7 @@ test("host migrates on loss and reconnect restores the reserved seat with a new 
   await returned.close();
   await expect(
     new Client(endpoint).joinById(invite.roomId, {
-      version: "1",
+      version: roomProtocol,
       resume: returned.session().credential,
     }),
   ).rejects.toThrow(/Reservation/);
@@ -305,7 +309,7 @@ test("host migrates on loss and reconnect restores the reserved seat with a new 
     .toBe(1);
   await expect(
     new Client(endpoint).joinById(invite.roomId, {
-      version: "1",
+      version: roomProtocol,
       resume: lost,
     }),
   ).rejects.toThrow(/Reservation/);

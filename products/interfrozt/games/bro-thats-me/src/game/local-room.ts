@@ -212,6 +212,7 @@ class LocalRoom extends Phaser.Scene {
     this.characters = room.cast.map(() => this.add.graphics());
     this.paintTerrain();
     this.paintCharacters();
+    this.paintDisaster();
     this.publishHud();
   }
 
@@ -246,6 +247,7 @@ class LocalRoom extends Phaser.Scene {
       if (state) {
         const before = this.state;
         for (const event of this.network.takeEffects()) {
+          if (event.concealed) continue;
           if (event.kind === "hit") state.hits = [...state.hits, event.data];
           if (event.kind === "death")
             state.eliminations = [...state.eliminations, event.data];
@@ -286,6 +288,11 @@ class LocalRoom extends Phaser.Scene {
 
   private observe(before: Sandbox) {
     if (this.state !== before) {
+      if (isBlackout(this.state.chaos)) {
+        this.flashes = [];
+        this.bursts = [];
+        return;
+      }
       if (this.state.phase === "defeat") this.flashes = [];
       for (const event of this.state.powers.events) {
         this.flashes.push({
@@ -336,6 +343,7 @@ class LocalRoom extends Phaser.Scene {
       this.state.chaos,
       this.state.lava,
       this.state.lobby,
+      this.network?.displayedTerrain?.blocks,
     );
     const key = JSON.stringify([
       this.state.lobby,
@@ -418,10 +426,12 @@ class LocalRoom extends Phaser.Scene {
   private paintDisaster() {
     const art = this.eventArt.clear();
     const shade = this.darkness.clear();
-    if (isBlackout(this.state.chaos)) {
+    const blackout = isBlackout(this.state.chaos);
+    if (blackout || this.network?.waitingForArena) {
       shade
         .fillStyle(0x000000)
         .fillRect(-40, -40, room.width + 80, room.height + 80);
+      if (!blackout || this.network?.waitingForArena) return;
       for (const bro of this.state.bros) {
         if (bro.life !== "ALIVE") continue;
         shade.fillStyle(0xffffff);

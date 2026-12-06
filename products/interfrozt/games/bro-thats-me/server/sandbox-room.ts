@@ -1,8 +1,16 @@
+import {
+  blockStates,
+  chaosTuning,
+  isBlackout,
+  type ChaosTuning,
+} from "../src/domain/chaos";
 import { randomBytes } from "node:crypto";
 import { Room, ServerError, CloseCode, type Client } from "@colyseus/core";
 import {
   createSandbox,
   neutralIntent,
+  sandboxTuning,
+  type MovementTuning,
   stepSandbox,
   type Sandbox,
 } from "../src/domain/movement";
@@ -42,6 +50,9 @@ type Seat = {
 export type SandboxOptions = {
   // Operator-supplied initial conditions for real-transport integration tests.
   initial?: () => Sandbox;
+  privateMatch?: (code: string) => Sandbox;
+  movementRules?: MovementTuning;
+  chaosRules?: ChaosTuning;
   reservationMs?: number;
   voice?: VoiceService;
   code?: string;
@@ -73,6 +84,10 @@ export class SandboxRoom extends Room {
   private clockTick = 0;
   private debt = 0;
   private eventSeq = 0;
+  private terrainRevision = 0;
+  private terrainKey = "";
+  private movementRules = sandboxTuning;
+  private chaosRules = chaosTuning;
   private effects: PublicEffect[] = [];
   private grace = reservationMs;
   private voice?: VoiceService;
@@ -84,6 +99,12 @@ export class SandboxRoom extends Room {
       (() =>
         createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true }));
     this.simulation = this.freshMatch();
+    this.movementRules = options.movementRules ?? sandboxTuning;
+    this.chaosRules = options.chaosRules ?? chaosTuning;
+    if (options.code && options.privateMatch) {
+      const { code, privateMatch } = options;
+      this.freshMatch = () => privateMatch(code);
+    }
     if (options.privateRooms && options.code) {
       void this.setPrivate(true);
       this.registry = options.privateRooms;
@@ -493,11 +514,21 @@ export class SandboxRoom extends Room {
         const intents = this.seats.map((seat) =>
           seat?.client ? seat.input.take(start) : neutralIntent,
         );
-        this.simulation = stepSandbox(this.simulation, intents);
+        this.simulation = stepSandbox(
+          this.simulation,
+          intents,
+          this.movementRules,
+          undefined,
+          undefined,
+          this.chaosRules,
+        );
+        this.trackTerrain();
+        const concealed = isBlackout(this.simulation.chaos) || undefined;
         for (const data of this.simulation.hits)
           this.effects.push({
             seq: ++this.eventSeq,
             tick: this.simulation.tick,
+            concealed,
             kind: "hit",
             data,
           });
@@ -505,6 +536,7 @@ export class SandboxRoom extends Room {
           this.effects.push({
             seq: ++this.eventSeq,
             tick: this.simulation.tick,
+            concealed,
             kind: "death",
             data,
           });
@@ -512,6 +544,7 @@ export class SandboxRoom extends Room {
           this.effects.push({
             seq: ++this.eventSeq,
             tick: this.simulation.tick,
+            concealed,
             kind: "slip",
             data,
           });
@@ -520,6 +553,7 @@ export class SandboxRoom extends Room {
           this.effects.push({
             seq: ++this.eventSeq,
             tick: this.simulation.tick,
+            concealed,
             kind: "power",
             data: { id, owner, mode, x, y, direction, targets, fallback },
           });
@@ -534,6 +568,17 @@ export class SandboxRoom extends Room {
       this.measurements.push(performance.now() - start);
       if (this.measurements.length > 2000) this.measurements.shift();
     }
+  }
+
+  private trackTerrain() {
+    const state = this.simulation;
+    const blocks = blockStates(state.chaos);
+    const key = `${state.lobby === true}:${isBlackout(state.chaos)}:${blocks.west}:${blocks.east}`;
+    if (key !== this.terrainKey) {
+      this.terrainRevision++;
+      this.terrainKey = key;
+    }
+    return { revision: this.terrainRevision, blocks };
   }
 
   private publish(only?: Client) {
@@ -585,7 +630,12 @@ export class SandboxRoom extends Room {
             : null,
         };
       }),
-      chaos: { event: state.chaos.event, abandoned: state.chaos.abandoned },
+      chaos: {
+        event: state.chaos.event,
+        abandoned: state.chaos.abandoned,
+        transitions: state.chaos.records.slice(-4),
+      },
+      terrain: this.trackTerrain(),
       lava: state.lava,
       peels: state.powers.peels.map(({ x, y, landed }) => ({ x, y, landed })),
       nextPower: state.powers.nextAt,

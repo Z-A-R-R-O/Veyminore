@@ -26,7 +26,9 @@ export default defineConfig({
     ? [
         viteServer,
         {
-          command: "pnpm server:dev",
+          command: process.env.BTM_DISASTER_E2E
+            ? "pnpm exec tsx tests/fixtures/disaster-server.ts"
+            : "pnpm server:dev",
           url: `http://127.0.0.1:${process.env.BTM_PORT ?? "2567"}/sandbox`,
         },
       ]

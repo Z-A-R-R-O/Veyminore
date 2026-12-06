@@ -13,9 +13,9 @@ BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local comba
 | T07 | Integration | Passed for isolated owner-only snapshots, updates and reconnects on actual wires. Spectator coverage pending |
 | T08 | Unit | Passed locally. Manual/forced expiry exactly once; zero energy, stun, no valid target, nonce replay |
 | T09 | Unit | Passed locally. FREE/TARGET/SELF/GLOBAL wasting rules, duration, chain/impulse caps, cleanup |
-| T10 | Unit | Local seeded scheduling, compatibility, warning and safe restore covered. Difficulty escalation pending |
-| T11 | Content | The Box mutable widths, west/east escape routes, and lava/gap transitions covered locally. Broader map schema and objective compatibility pending |
-| T12 | Integration | Local eyes-only blackout, retained HUD and exclusion of new invisible hazards covered. Reconnect pending |
+| T10 | Unit | Local seeded scheduling plus private-room warning, active, recovery and cancellation checked. Difficulty escalation pending |
+| T11 | Content | The Box mutable widths and escape routes checked locally. BTM-007 verifies authoritative lava/gap transitions and abandoned openings over sockets. Broader map/objective coverage pending |
+| T12 | Integration | Eyes-only blackout, retained HUD, no new invisible hazard and private-room reconnect covered in local sockets and browser. Physical-device checks pending |
 | T13 | Unit/network | Local S01 cases and simultaneous accepted server-side jumps from independent clients covered. Challenge-specific impaired timing and participant leave remain pending |
 | T14 | Unit | S02 stillness and failure consequences bounded, cancel on terminal |
 | T15 | Unit | Multi-hit enemy, attack telegraph, trap death attribution, spawn caps |

@@ -72,6 +72,7 @@ export type ChaosEvent = {
   phase: Phase;
   announced: number;
   starts: number;
+  activeEnds: number;
   ends: number;
   block: BlockId | null;
   restored: boolean;
@@ -80,7 +81,7 @@ export type ChaosEvent = {
   result: Result | null;
   consequence: Consequence | null;
 };
-type EventRecord = {
+export type EventRecord = {
   id: ChaosId;
   serial: number;
   tick: number;
@@ -179,8 +180,8 @@ export function arenaTerrain(
   chaos: ChaosState,
   baseLava: readonly Lava[],
   lobby = false,
+  states = blockStates(chaos),
 ) {
-  const states = blockStates(chaos);
   const dynamic = blockIds.filter((id) => states[id] === "LAVA");
   return {
     states,
@@ -329,13 +330,15 @@ export function announceChaos(
     C03: rules.lava,
     C05: rules.jumpWindow,
   }[id];
+  const activeEnds = starts + chaosTicks(duration, movement.tickRate);
   const event: ChaosEvent = {
     id,
     serial: ++chaos.serial,
     phase: "WARNING",
     announced: tick,
     starts,
-    ends: starts + chaosTicks(duration, movement.tickRate),
+    activeEnds,
+    ends: activeEnds,
     block,
     restored: false,
     participants:
@@ -383,6 +386,7 @@ export function advanceChaos(
   let restored: BlockId | null = null;
   if (event?.phase === "WARNING" && tick >= event.starts) {
     event.phase = "ACTIVE";
+    event.activeEnds = event.ends;
     record(chaos, event, "ACTIVE", tick, rules);
   }
   if (event?.phase === "ACTIVE" && event.id !== "C05" && tick >= event.ends) {

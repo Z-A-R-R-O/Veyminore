@@ -2,7 +2,7 @@ import { roomProtocol, type Lobby, type LobbyAction } from "./lobby";
 import type { VoiceAccess } from "../voice/protocol";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Intent } from "../domain/movement";
-import { frameState, sampleLocal } from "./view";
+import { acceptsWorld, frameState, sampleLocal } from "./view";
 import type { Input, Owner, PublicEffect, Session, Snapshot } from "./protocol";
 
 export type Connection = {
@@ -12,6 +12,7 @@ export type Connection = {
 };
 type TimedFrame = { world: Snapshot; received: number };
 const frameMs = 1000 / 30;
+const predictionSilenceMs = 250;
 
 export class NetworkSandbox {
   private voiceRequest = 0;
@@ -41,6 +42,10 @@ export class NetworkSandbox {
     corrections: [] as number[],
   };
   present = [false, false, false, false];
+  displayedTerrain: Snapshot["terrain"] | null = null;
+  get waitingForArena() {
+    return this.displayedTerrain === null;
+  }
 
   private readonly saved = "btm-private-session";
   lobby: Lobby | null = null;
@@ -68,6 +73,9 @@ export class NetworkSandbox {
   ) {
     if (this.connecting || this.room) return;
     this.connecting = true;
+    this.displayedTerrain = null;
+    this.history = [];
+    this.owner = null;
     const attempt = ++this.attempt;
     this.onStatus({ phase: "connecting", message: "Connecting…" });
     try {
@@ -109,14 +117,32 @@ export class NetworkSandbox {
           resume = sessionStorage.getItem(`btm-network:${roomId}`) ?? undefined;
       }
       const key = `btm-network:${roomId}`;
-      const room = await new Client(endpoint.href).joinById(
-        roomId,
-        privateRoom
-          ? { version: roomProtocol, ...(resume ? { resume } : { ticket }) }
-          : resume
-            ? { resume }
-            : {},
-      );
+      const client = new Client(endpoint.href);
+      const options = privateRoom
+        ? { version: roomProtocol, ...(resume ? { resume } : { ticket }) }
+        : resume
+          ? { resume }
+          : {};
+      let room: Room;
+      for (let retry = 0; ; retry++) {
+        try {
+          room = await client.joinById(roomId, options);
+          break;
+        } catch (error) {
+          // The old game socket may still be closing across a delayed path.
+          if (attempt !== this.attempt) return;
+          if (
+            !privateRoom ||
+            !resume ||
+            retry >= 2 ||
+            !(error instanceof Error) ||
+            error.message !== "Reservation unavailable"
+          )
+            throw error;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          if (attempt !== this.attempt) return;
+        }
+      }
       if (attempt !== this.attempt) {
         await room.leave();
         return;
@@ -163,18 +189,17 @@ export class NetworkSandbox {
         this.onLobby?.(lobby);
       });
       room.onMessage<Snapshot>("world", (world) => {
-        if (
-          room !== this.room ||
-          world.clock < (this.history.at(-1)?.world.clock ?? 0)
-        )
-          return;
-        if (
-          this.history.length &&
-          this.history.at(-1)?.world.round !== world.round
-        ) {
+        const previous = this.history.at(-1)?.world;
+        if (room !== this.room || !acceptsWorld(previous, world)) return;
+        if (previous && previous.round !== world.round) {
           this.history = [];
           this.pending = [];
           this.displayed = null;
+        } else if (
+          previous &&
+          previous.terrain.revision !== world.terrain.revision
+        ) {
+          this.history = [];
         }
         this.history.push({ world, received: performance.now() });
         this.history = this.history.slice(-12);
@@ -233,6 +258,7 @@ export class NetworkSandbox {
     sessionStorage.removeItem(this.saved);
     this.disconnect();
     this.lobby = null;
+    this.displayedTerrain = null;
     this.history = [];
     this.owner = null;
     this.session = null;
@@ -346,7 +372,8 @@ export class NetworkSandbox {
   frame() {
     const latest = this.history.at(-1);
     const owner = this.owner;
-    if (!latest || !owner) return null;
+    if (!latest || !owner || latest.world.clock !== owner.clock) return null;
+    this.displayedTerrain = latest.world.terrain;
     const now = performance.now();
     const state = frameState(latest.world, owner);
     const target = Math.min(
@@ -363,7 +390,12 @@ export class NetworkSandbox {
       Math.min(1, (target - before.clock) / (after.clock - before.clock || 1)),
     );
 
-    if (this.room && state.phase === "playing" && state.tick > 0) {
+    if (
+      this.room &&
+      state.phase === "playing" &&
+      state.tick > 0 &&
+      now - latest.received <= predictionSilenceMs
+    ) {
       const steps = Math.min(
         12,
         Math.max(
@@ -371,7 +403,14 @@ export class NetworkSandbox {
           Math.round((now - latest.received + 18) / (1000 / 120)),
         ),
       );
-      const chosen = sampleLocal(state, owner, this.input, this.pending, steps);
+      const chosen = sampleLocal(
+        state,
+        owner,
+        this.input,
+        this.pending,
+        steps,
+        latest.world.terrain.blocks,
+      );
       const bro = state.bros[owner.id];
       const prior = this.displayed;
       if (

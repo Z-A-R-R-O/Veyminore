@@ -1,6 +1,7 @@
 import type { Bro, Elimination, Lava, Move, Sandbox } from "../domain/movement";
 import type { Fighter, Hit } from "../domain/combat";
-import type { ChaosState } from "../domain/chaos";
+import type { ChaosState, EventRecord } from "../domain/chaos";
+import type { BlockId, BlockState } from "../domain/terrain";
 import type { Peel, PowerEvent, PowerSlot, SlipEvent } from "../domain/powers";
 
 export type Input = {
@@ -61,7 +62,7 @@ export type PublicBro = Pick<
   > | null;
 };
 
-export type PublicEffect = { tick: number } & (
+export type PublicEffect = { tick: number; concealed?: boolean } & (
   | { seq: number; kind: "hit"; data: Hit }
   | { seq: number; kind: "death"; data: Elimination }
   | { seq: number; kind: "power"; data: Omit<PowerEvent, "nonce"> }
@@ -75,7 +76,13 @@ export type Snapshot = {
   round?: number;
   bros: (PublicBro | null)[];
   phase: Sandbox["phase"];
-  chaos: Pick<ChaosState, "event" | "abandoned">;
+  chaos: Pick<ChaosState, "event" | "abandoned"> & {
+    transitions: EventRecord[];
+  };
+  terrain: {
+    revision: number;
+    blocks: Readonly<Record<BlockId, BlockState>>;
+  };
   lava: readonly Lava[];
   peels: Pick<Peel, "x" | "y" | "landed">[];
   nextPower: number | null;

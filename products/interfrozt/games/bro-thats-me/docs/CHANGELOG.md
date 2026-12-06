@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-007 checkpoint — 2026-12-06
+
+Exposed authoritative C01–C03 event timing, terrain revisions and transitions in private multiplayer rooms. Aligned prediction and rendering with the latest terrain and kept reconnect views covered until the first complete authoritative snapshot. [Verification](verification/2026-12-06-btm-007.md)
+
 ## BTM-006 checkpoint — 2026-12-05
 
 Added invite-only rooms, host settings and migration, a playable safe lobby, ready countdown and one authoritative match transition. Existing reconnect and optional room-scoped voice extend to private rooms. [Verification](verification/2026-12-05-btm-006.md)

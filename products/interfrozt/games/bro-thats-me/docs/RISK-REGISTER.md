@@ -4,7 +4,7 @@ All risks provisional, unresolved, owners unassigned. Escalate high risks before
 
 | ID | Risk | Severity | Mitigation / evidence |
 |---|---|---|---|
-| R1 | Realtime desync, especially stacks and simultaneous jumps | High | Authoritative stack carry and two-client jumps verified locally. The measured relay trace converged through 200 ms RTT with jitter. Packet loss, challenge timing under impairment and device behavior remain open |
+| R1 | Realtime desync, especially stacks and simultaneous jumps | High | Authoritative stack carry and two-client jumps verified locally. The measured relay trace converged through 200 ms RTT with jitter. BTM-007 verifies terrain revision and activation agreement through the byte-stream relay. Native packet loss, challenge timing under impairment and device behavior remain open |
 | R2 | Android mic/WebView failure | High | Capacitor 8.6.0 debug APK build and permission inspection passed. Android two- and four-device gate remains open T23 |
 | R3 | Random combinations cause unavoidable one-life death | High | Telegraphs, validated maps, compatibility matrix, human fairness T10/T11/T26 |
 | R4 | Friendly stun/griefing | High | Energy, lock immunity, bounded impulse, private mute/leave T04 |

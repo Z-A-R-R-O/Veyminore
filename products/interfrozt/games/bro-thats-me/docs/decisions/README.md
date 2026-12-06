@@ -14,3 +14,4 @@ User-selected product direction is not an implementation pass. Historical ADRs p
 | [0008 Map disasters/challenges](0008-map-chaos-and-challenges.md) | User-selected direction; safety provisional |
 | [0009 Prototype/XP/ads](0009-prototype-and-progression.md) | User-selected direction; scope provisional |
 | [0010 Conditional room prototype](0010-conditional-private-room-prototype.md) | Proposed for BTM-006 only |
+| [0011 Conditional map disasters](0011-conditional-networked-map-disasters.md) | Proposed for BTM-007 only |

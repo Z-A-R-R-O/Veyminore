@@ -8,6 +8,19 @@ import { arenaTerrain } from "../domain/chaos";
 import { combatTuning } from "../domain/combat";
 import type { Input, Owner, Snapshot } from "./protocol";
 
+type WorldOrder = Pick<Snapshot, "clock" | "terrain">;
+
+export function acceptsWorld(
+  previous: WorldOrder | undefined,
+  world: WorldOrder,
+) {
+  return (
+    !previous ||
+    (world.clock >= previous.clock &&
+      world.terrain.revision >= previous.terrain.revision)
+  );
+}
+
 export function frameState(world: Snapshot, owner: Owner | null) {
   const state = createSandbox(0, { lava: world.lava, powersEnabled: false });
   state.tick = world.tick;
@@ -57,9 +70,15 @@ export function sampleLocal(
   current: Input,
   pending: readonly Input[],
   steps: number,
+  blocks?: Snapshot["terrain"]["blocks"],
 ) {
   const predicted = state.bros.map((bro) => ({ ...bro }));
-  const { surfaces } = arenaTerrain(state.chaos, state.lava, state.lobby);
+  const { surfaces } = arenaTerrain(
+    state.chaos,
+    state.lava,
+    state.lobby,
+    blocks,
+  );
   const edges = pending.filter((entry) => entry.jump && entry.seq > owner.ack);
   for (let i = 0; i < steps; i++) {
     const jump = i % 2 === 0 && i / 2 < edges.length;

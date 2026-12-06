@@ -1,4 +1,4 @@
-# Current game state — 2026-12-05
+# Current game state — 2026-12-06
 
 The Box is a fixed-screen local chaos sandbox. Movement, combat, powers, terrain, hazards and challenges run on the same 120 Hz simulation. One character is controlled at a time.
 
@@ -17,3 +17,5 @@ See [controls and drills](../README.md#play-the-local-sandbox), [disaster implem
 The network sandbox offers opt-in squad voice when LiveKit is configured. Its mic starts off, stops on mute or leave, and requires a fresh opt-in after reconnect. The shared Everybody Jump cue works with voice off. The [BTM-004 checkpoint](verification/2026-12-05-btm-004.md) records available checks. The physical Android gate remains open.
 
 Private rooms at `?rooms` support invite codes, 2–4 players, roster and color selection, host migration, readiness and a fresh sandbox start. The waiting room has no lethal hazards or scheduled chaos. The older `?network` proof and the local sandbox remain available. The [BTM-006 checkpoint](verification/2026-12-05-btm-006.md) records the local evidence. Physical and hosted gates remain open under [ADR 0010](decisions/0010-conditional-private-room-prototype.md).
+
+Private matches synchronize Lights Out, Floor Betrayal and Floor Lottery through the same authoritative simulation. Clients use server terrain revisions and phase transitions for prediction and rendering. The lobby and loading retain the safe floor. Death, restoration and cancelled events remain server-owned. See the [BTM-007 verification record](verification/2026-12-06-btm-007.md) and [conditional decision](decisions/0011-conditional-networked-map-disasters.md).
