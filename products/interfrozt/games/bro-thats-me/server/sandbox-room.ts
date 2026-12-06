@@ -1,5 +1,7 @@
+import { difficultyRules } from "../src/domain/difficulty";
 import {
   blockStates,
+  cancelChaos,
   chaosTuning,
   isBlackout,
   type ChaosTuning,
@@ -12,11 +14,13 @@ import {
   sandboxTuning,
   type MovementTuning,
   stepSandbox,
+  configureDifficulty,
   type Sandbox,
 } from "../src/domain/movement";
 import { projectPower } from "../src/domain/powers";
 import { IntentBuffer } from "./intent-buffer";
 import type {
+  Input,
   Owner,
   PublicEffect,
   Session,
@@ -50,7 +54,13 @@ type Seat = {
 export type SandboxOptions = {
   // Operator-supplied initial conditions for real-transport integration tests.
   initial?: () => Sandbox;
-  privateMatch?: (code: string) => Sandbox;
+  observeInput?: (
+    roomId: string,
+    player: number,
+    input: Input,
+    received: number,
+  ) => void;
+  privateMatch?: (code: string, roster: readonly number[]) => Sandbox;
   movementRules?: MovementTuning;
   chaosRules?: ChaosTuning;
   reservationMs?: number;
@@ -70,6 +80,7 @@ export class SandboxRoom extends Room {
   private lobby?: Lobby;
   private registry?: PrivateRooms;
   private freshMatch?: () => Sandbox;
+  private configureDirector = true;
   private connectedOrder = 0;
   private deadline = 0;
   private matchRoster: number[] = [];
@@ -99,11 +110,12 @@ export class SandboxRoom extends Room {
       (() =>
         createSandbox(randomBytes(4).readUInt32LE(), { chaosEnabled: true }));
     this.simulation = this.freshMatch();
+    this.configureDirector = !options.privateMatch && !options.initial;
     this.movementRules = options.movementRules ?? sandboxTuning;
     this.chaosRules = options.chaosRules ?? chaosTuning;
     if (options.code && options.privateMatch) {
       const { code, privateMatch } = options;
-      this.freshMatch = () => privateMatch(code);
+      this.freshMatch = () => privateMatch(code, this.matchRoster);
     }
     if (options.privateRooms && options.code) {
       void this.setPrivate(true);
@@ -148,8 +160,10 @@ export class SandboxRoom extends Room {
     }));
     this.grace = options.reservationMs ?? reservationMs;
     this.onMessage("intent", (client, packet: unknown) => {
-      const seat = this.seats.find((entry) => entry?.client === client);
-      seat?.input.receive(packet, performance.now());
+      const id = this.seats.findIndex((entry) => entry?.client === client);
+      const now = performance.now();
+      if (this.seats[id]?.input.receive(packet, now) === "accepted")
+        options.observeInput?.(this.roomId, id, packet as Input, now);
     });
     this.voice = options.voice;
     this.onMessage("voice-request", (client, request: unknown) => {
@@ -385,6 +399,8 @@ export class SandboxRoom extends Room {
   }
 
   onDispose() {
+    if (this.simulation)
+      cancelChaos(this.simulation.chaos, this.simulation.tick, this.chaosRules);
     if (this.lobby) this.registry?.drop(this.lobby.code, this.roomId);
     for (const seat of this.seats) if (seat) this.releaseVoice(seat);
   }
@@ -484,6 +500,8 @@ export class SandboxRoom extends Room {
         } else seat?.input.release();
       }
       this.simulation = { ...this.freshMatch!(), mode: lobby.mode };
+      if (this.configureDirector)
+        configureDifficulty(this.simulation, lobby.difficulty);
       this.simulation.bros = this.simulation.bros.map((bro, id) => ({
         ...bro,
         life: this.matchRoster.includes(id) ? "ALIVE" : "GHOST",
@@ -510,6 +528,7 @@ export class SandboxRoom extends Room {
       this.reconcileCountdown();
     }
     if (this.running && this.simulation.phase === "playing") {
+      const connected = this.seats.map((seat) => (seat ? !!seat.client : null));
       for (let sub = 0; sub < 4; sub++) {
         const intents = this.seats.map((seat) =>
           seat?.client ? seat.input.take(start) : neutralIntent,
@@ -521,6 +540,7 @@ export class SandboxRoom extends Room {
           undefined,
           undefined,
           this.chaosRules,
+          connected,
         );
         this.trackTerrain();
         const concealed = isBlackout(this.simulation.chaos) || undefined;
@@ -631,6 +651,14 @@ export class SandboxRoom extends Room {
         };
       }),
       chaos: {
+        ...(state.chaos.director
+          ? {
+              configuration: {
+                difficulty: state.chaos.director,
+                ...difficultyRules[state.chaos.director],
+              },
+            }
+          : {}),
         event: state.chaos.event,
         abandoned: state.chaos.abandoned,
         transitions: state.chaos.records.slice(-4),

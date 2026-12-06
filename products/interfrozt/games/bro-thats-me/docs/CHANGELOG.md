@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-008 checkpoint — 2026-12-06
+
+Private matches lock difficulty and escalate the existing event schedule. Added shared Everybody Jump and Nobody Move cues, bounded challenge failure and cancellation, and the C04 spawn-request contract. [Verification](verification/2026-12-06-btm-008.md)
+
 ## BTM-007 checkpoint — 2026-12-06
 
 Exposed authoritative C01–C03 event timing, terrain revisions and transitions in private multiplayer rooms. Aligned prediction and rendering with the latest terrain and kept reconnect views covered until the first complete authoritative snapshot. [Verification](verification/2026-12-06-btm-007.md)

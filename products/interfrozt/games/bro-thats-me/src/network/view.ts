@@ -26,6 +26,8 @@ export function frameState(world: Snapshot, owner: Owner | null) {
   state.tick = world.tick;
   state.lobby = world.lobby;
   state.phase = world.phase;
+  state.chaos.director = world.chaos.configuration?.difficulty;
+  state.chaos.records = world.chaos.transitions;
   state.chaos.event = world.chaos.event;
   state.chaos.abandoned = world.chaos.abandoned;
   state.powers.nextAt = world.nextPower;

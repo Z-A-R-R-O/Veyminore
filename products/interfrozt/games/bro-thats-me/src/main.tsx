@@ -368,17 +368,38 @@ function App() {
           {hud.disaster.progress && (
             <p>
               {hud.disaster.phase === "WARNING" && (
-                <b>Wait for the jump cue · </b>
+                <b>
+                  {hud.disaster.id === "C06"
+                    ? "Wait for the stillness cue"
+                    : "Wait for the jump cue"}{" "}
+                  ·{" "}
+                </b>
               )}
-              <b aria-label="Synchronized jumps">{hud.disaster.progress}</b>{" "}
-              synchronized
+              <b
+                aria-label={
+                  hud.disaster.id === "C06"
+                    ? "Still players"
+                    : "Synchronized jumps"
+                }
+              >
+                {hud.disaster.progress}
+              </b>{" "}
+              {hud.disaster.id === "C06" ? "still" : "synchronized"}
             </p>
           )}
-          {hud.disaster.id === "C05" && hud.disaster.phase !== "RECOVERY" && (
-            <p className="failure-options">
-              Missed cue: USE lock, squad bump, or Lights Out.
-            </p>
+          {hud.disaster.stillness !== null && (
+            <progress
+              aria-label="Collective stillness"
+              max={3}
+              value={hud.disaster.stillness}
+            />
           )}
+          {(hud.disaster.id === "C05" || hud.disaster.id === "C06") &&
+            hud.disaster.phase !== "RECOVERY" && (
+              <p className="failure-options">
+                Missed cue: USE lock, squad bump, or Lights Out.
+              </p>
+            )}
           {hud.disaster.consequence && <p>{hud.disaster.consequence}</p>}
         </aside>
       )}

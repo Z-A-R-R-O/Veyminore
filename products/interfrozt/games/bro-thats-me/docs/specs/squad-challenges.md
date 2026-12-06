@@ -31,3 +31,9 @@ The warning captures eligible living players before the cue. The five-second act
 A participant's death fails the challenge. A wipe cancels it before penalties. The proof uses a seeded 750 ms USE lock for one missed living participant, an inward 100-unit/s bump restricted to clear inner-floor refuges, or one 4 s telegraph for follow-on Lights Out. Participants near an unsafe edge get visual feedback without the bump. If follow-on is incompatible or has no budget, the result falls back to a local USE lock or safe bump. Lights Out has no challenge to trigger another chain. The warning displays all three possibilities.
 
 The drills inject repeatable player intents. Matching clients, latency and disconnects remain later verification.
+
+## BTM-008 private squads
+
+Everybody Jump retains its five-second deadline and 60-tick server-observed window. Nobody Move grants success after 360 continuous ticks within a 720-tick deadline. The server checks neutral submitted movement/jump input, grounded state, negligible knockback and a four-world-unit displacement radius from the current hold's starting position. A failed sample resets the shared hold. Submitted voluntary action can make a player eligible for the individual consequence. Forced displacement resets without assigning individual blame. If a late external reset leaves insufficient time for a full hold, the server cancels without a penalty.
+
+An interruption preserves participant identity and the original deadline. Missing participants clear shared progress. A reserved member can return in time to try again. If still absent at the deadline, the server cancels without a penalty. Intentional leave or expired membership cancels when observed. Actual in-match death fails the challenge, with cooperative wipe taking precedence. The shared HUD shows aggregate progress and possible consequences, including with voice turned off. [Verification](../verification/2026-12-06-btm-008.md)

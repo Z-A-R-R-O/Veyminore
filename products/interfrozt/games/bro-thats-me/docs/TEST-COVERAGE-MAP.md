@@ -1,6 +1,6 @@
 # Test coverage map — revision 0.2
 
-BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local combat checks are recorded in [verification](verification/README.md). BTM-024 verifies T06, T08 and T09 locally and the initial T30 catalog subset. BTM-025 covers local portions of T10–T13 and provides browser evidence for the mechanics used in future T26 playtests. BTM-003 verifies the network sandbox portions listed below. Escalation, production room behavior, physical testing and group playtests remain pending. Test IDs are acceptance contracts, not evidence. Record build/commit, environment, commands, result, failures and reviewer using verification template. Mocked voice cannot certify real audio; emulation cannot certify Android.
+BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local combat checks are recorded in [verification](verification/README.md). BTM-024 verifies T06, T08 and T09 locally and the initial T30 catalog subset. BTM-025 covers local portions of T10–T13 and provides browser evidence for the mechanics used in future T26 playtests. BTM-003 verifies the network sandbox portions listed below. Objective-driven escalation, production room behavior, physical testing and group playtests remain pending. Test IDs are acceptance contracts, not evidence. Record build/commit, environment, commands, result, failures and reviewer using verification template. Mocked voice cannot certify real audio; emulation cannot certify Android.
 
 | ID | Tier | Required coverage |
 |---|---|---|
@@ -13,11 +13,11 @@ BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local comba
 | T07 | Integration | Passed for isolated owner-only snapshots, updates and reconnects on actual wires. Spectator coverage pending |
 | T08 | Unit | Passed locally. Manual/forced expiry exactly once; zero energy, stun, no valid target, nonce replay |
 | T09 | Unit | Passed locally. FREE/TARGET/SELF/GLOBAL wasting rules, duration, chain/impulse caps, cleanup |
-| T10 | Unit | Local seeded scheduling plus private-room warning, active, recovery and cancellation checked. Difficulty escalation pending |
+| T10 | Unit | Local seeded scheduling and private-room transitions checked. BTM-008 implements bounded sandbox escalation and the C04 request contract. Objective clock and live enemies pending |
 | T11 | Content | The Box mutable widths and escape routes checked locally. BTM-007 verifies authoritative lava/gap transitions and abandoned openings over sockets. Broader map/objective coverage pending |
 | T12 | Integration | Eyes-only blackout, retained HUD, no new invisible hazard and private-room reconnect covered in local sockets and browser. Physical-device checks pending |
-| T13 | Unit/network | Local S01 cases and simultaneous accepted server-side jumps from independent clients covered. Challenge-specific impaired timing and participant leave remain pending |
-| T14 | Unit | S02 stillness and failure consequences bounded, cancel on terminal |
+| T13 | Unit/network | S01 verified on 2–4 socket clients with baseline and relayed inputs through 200 ms RTT. Active reconnect preserves the deadline. Physical/mobile validation remains open |
+| T14 | Unit | S02 collective hold, voluntary reset/failure, forced displacement cancellation, reconnect and intentional leave covered. Physical squad validation pending |
 | T15 | Unit | Multi-hit enemy, attack telegraph, trap death attribution, spawn caps |
 | T16 | Unit | P09/C08 rare revive safe location, no post-wipe revive, one life restored |
 | T17 | Unit | M01 survival, M02 last-standing/tie/timeout, immutable terminal, no stage transition |

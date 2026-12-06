@@ -72,6 +72,10 @@ test("independent browsers create, join and ready in a private room", async ({
       timeout: 12000,
     });
     await expect(guest.getByLabel("Room phase")).toHaveText("Playing");
+    await expect(host.getByLabel("Next power countdown")).toContainText(
+      /1[45]s/,
+    );
+    await host.screenshot({ path: info.outputPath("cooked-match-clock.png") });
     await guest.getByRole("button", { name: "Leave room" }).click();
     await expect(
       guest.getByRole("button", { name: "Create Room" }),

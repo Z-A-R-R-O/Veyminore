@@ -21,19 +21,36 @@ export async function relay(
       [outgoing, incoming],
     ] as const) {
       let lastAt = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const queue: { at: number; bytes: Buffer | null }[] = [];
+      function schedule() {
+        if (timer || !queue.length) return;
+        timer = setTimeout(
+          () => {
+            timer = undefined;
+            while (queue[0] && queue[0].at <= performance.now()) {
+              const { bytes } = queue.shift()!;
+              if (to.destroyed) continue;
+              if (bytes === null) to.end();
+              else to.write(bytes);
+            }
+            schedule();
+          },
+          Math.ceil(Math.max(0, queue[0].at - performance.now())),
+        );
+      }
+      function enqueue(bytes: Buffer | null, delay: number) {
+        lastAt = Math.max(lastAt, performance.now() + delay);
+        queue.push({ at: lastAt, bytes });
+        schedule();
+      }
       from.on("data", (bytes) => {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const offset = (seed / 4294967296 - 0.5) * jitter;
-        const now = performance.now();
-        lastAt = Math.max(lastAt, now + rtt / 2 + offset);
-        setTimeout(
-          () => {
-            if (!to.destroyed) to.write(bytes);
-          },
-          Math.max(0, lastAt - now),
-        );
+        enqueue(bytes, rtt / 2 + offset);
       });
-      from.on("end", () => setTimeout(() => to.end(), rtt + jitter));
+      // A single queue prevents timer coalescing from reordering TCP chunks.
+      from.on("end", () => enqueue(null, rtt + jitter));
       from.on("close", () => sockets.delete(from));
       from.on("error", () => to.destroy());
     }

@@ -1,3 +1,5 @@
+import { difficultyRules, type Difficulty } from "./difficulty";
+import type { EnemyStatus } from "./invasion";
 import { room } from "./room";
 import {
   advanceChaos,
@@ -443,6 +445,17 @@ export function advanceMotion(
   );
 }
 
+export function configureDifficulty(state: Sandbox, difficulty: Difficulty) {
+  if (state.chaos.director) return;
+  const rules = difficultyRules[difficulty];
+  state.chaos.director = difficulty;
+  if (state.chaos.nextAt !== null)
+    state.chaos.nextAt = state.tick + rules.interval * sandboxTuning.tickRate;
+  if (state.powers.nextAt !== null)
+    state.powers.nextAt =
+      state.tick + rules.powerInterval * sandboxTuning.tickRate;
+}
+
 export function stepSandbox(
   state: Sandbox,
   intents: readonly Intent[],
@@ -450,11 +463,27 @@ export function stepSandbox(
   rules = combatTuning,
   powerRules = powerTuning,
   chaosRules = chaosTuning,
+  connected?: readonly (boolean | null)[],
+  enemy?: EnemyStatus,
 ): Sandbox {
   if (state.phase === "defeat") {
     return state.hits.length || state.eliminations.length
       ? { ...state, hits: [], eliminations: [] }
       : state;
+  }
+  const difficulty =
+    state.chaos.director && difficultyRules[state.chaos.director];
+  if (difficulty) {
+    chaosRules = {
+      ...chaosRules,
+      interval: difficulty.interval,
+      warning: difficulty.warning,
+    };
+    powerRules = {
+      ...powerRules,
+      intervalSeconds: difficulty.powerInterval,
+      windowSeconds: difficulty.powerExpiry,
+    };
   }
   const tick = state.tick + 1;
   const bros = state.bros.map((bro) => ({
@@ -470,6 +499,8 @@ export function stepSandbox(
     tick,
     tuning,
     chaosRules,
+    enemy,
+    connected,
   );
   const arena = arenaTerrain(chaos, state.lava, state.lobby);
   const powers = clonePowers(state.powers);
@@ -572,6 +603,8 @@ export function stepSandbox(
     tuning,
     rules,
     chaosRules,
+    intents,
+    connected,
   );
   return { ...state, tick, bros, hits, eliminations, phase, powers, chaos };
 }

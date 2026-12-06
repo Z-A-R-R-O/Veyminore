@@ -1,3 +1,5 @@
+import { difficultyRules, intensity, type Difficulty } from "./difficulty";
+import { invasionSocketsFor, type EnemyStatus } from "./invasion";
 import { room } from "./room";
 import { applyImpulse, type CombatTuning } from "./combat";
 import type { Bro, Lava, MovementTuning, Sandbox } from "./movement";
@@ -23,6 +25,10 @@ export const chaosTuning = {
   restoreWait: 3,
   retry: 1,
   jumpWindow: 5,
+  stillWindow: 6,
+  stillSeconds: 3,
+  stillTolerance: 4,
+  invasionWindow: 8,
   synchronization: 0.5,
   usePenalty: 0.75,
   pulse: 100,
@@ -39,6 +45,11 @@ export const chaosCatalog = {
   C03: {
     name: "Floor Lottery",
     warning: "Move off the striped floor. Lava incoming.",
+  },
+  C04: { name: "Enemy Invasion", warning: "Clear the marked spawn points." },
+  C06: {
+    name: "Nobody Move",
+    warning: "Get grounded. Hold still when GO appears.",
   },
   C05: {
     name: "Everybody Jump",
@@ -61,11 +72,19 @@ export const compatibility: Readonly<
   C01: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
   C02: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
   C03: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
+  C04: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
+  C06: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
   C05: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
 };
 
 type Phase = "WARNING" | "ACTIVE" | "RECOVERY";
-type Result = "defused" | "expired" | "participant lost" | "left open";
+type Result =
+  | "held still"
+  | "unavailable"
+  | "defused"
+  | "expired"
+  | "participant lost"
+  | "left open";
 export type ChaosEvent = {
   id: ChaosId;
   serial: number;
@@ -80,6 +99,10 @@ export type ChaosEvent = {
   jumps: (number | null)[];
   result: Result | null;
   consequence: Consequence | null;
+  stillTicks?: number;
+  stillCount?: number;
+  spawn?: { x: number; feet: number }[];
+  sourceSerial?: number;
 };
 export type EventRecord = {
   id: ChaosId;
@@ -89,8 +112,14 @@ export type EventRecord = {
   block: BlockId | null;
   result: Result | null;
   consequence: Consequence | null;
+  sourceSerial?: number;
 };
 export type ChaosState = {
+  director?: Difficulty;
+  lastEvent?: ChaosId;
+  failureOrigin?: number;
+  anchors?: { x: number; feet: number }[];
+  voluntary?: boolean[];
   rng: number;
   event: ChaosEvent | null;
   nextAt: number | null;
@@ -124,6 +153,8 @@ export function cloneChaos(state: ChaosState): ChaosState {
     ...state,
     event: event ? { ...event, jumps: [...event.jumps] } : null,
     records: [...state.records],
+    anchors: state.anchors?.slice(),
+    voluntary: state.voluntary?.slice(),
   };
 }
 
@@ -150,6 +181,9 @@ function record(
     block: event.block,
     result: event.result,
     consequence: event.consequence,
+    ...(event.sourceSerial === undefined
+      ? {}
+      : { sourceSerial: event.sourceSerial }),
   });
   if (chaos.records.length > rules.historyLimit) chaos.records.shift();
 }
@@ -264,6 +298,8 @@ export function canStart(
   lava: readonly Lava[],
   tick: number,
   movement: MovementTuning,
+  enemy?: EnemyStatus,
+  connected?: readonly (boolean | null)[],
 ) {
   if (chaos.event && !compatibility[id].overlaps.includes(chaos.event.id))
     return false;
@@ -272,19 +308,35 @@ export function canStart(
     bro.life === "ALIVE" ? [index] : [],
   );
   if (!living.length) return false;
-  if (id === "C05") {
+  if (id === "C04") {
+    return (
+      !!chaos.director &&
+      invasionSocketsFor(
+        enemy,
+        difficultyRules[chaos.director].enemyCap,
+        intensity(tick, movement.tickRate),
+        bros,
+        lava,
+        movement,
+      ).length > 0
+    );
+  }
+  if (id === "C05" || id === "C06") {
     return (
       mode === "cooperative" &&
       living.length >= 2 &&
-      living.every((index) =>
-        groundedOpportunity(
-          bros,
-          index,
-          collisionSurfaces(blockStates(chaos)),
-          lava,
-          tick,
-          movement,
-        ),
+      living.every((index) => !connected || connected[index] === true) &&
+      living.every(
+        (index) =>
+          (id !== "C06" || Math.abs(bros[index].knockX) < 1) &&
+          groundedOpportunity(
+            bros,
+            index,
+            collisionSurfaces(blockStates(chaos)),
+            lava,
+            tick,
+            movement,
+          ),
       )
     );
   }
@@ -317,8 +369,11 @@ export function announceChaos(
   movement: MovementTuning,
   rules: ChaosTuning,
   preferredBlock?: BlockId,
+  enemy?: EnemyStatus,
+  connected?: readonly (boolean | null)[],
 ) {
-  if (!canStart(chaos, id, bros, mode, lava, tick, movement)) return false;
+  if (!canStart(chaos, id, bros, mode, lava, tick, movement, enemy, connected))
+    return false;
   const block =
     id === "C02" || id === "C03"
       ? (preferredBlock ?? blockIds[draw(chaos, blockIds.length)])
@@ -328,7 +383,9 @@ export function announceChaos(
     C01: rules.blackout,
     C02: rules.gap,
     C03: rules.lava,
+    C04: rules.invasionWindow,
     C05: rules.jumpWindow,
+    C06: rules.stillWindow,
   }[id];
   const activeEnds = starts + chaosTicks(duration, movement.tickRate);
   const event: ChaosEvent = {
@@ -342,14 +399,30 @@ export function announceChaos(
     block,
     restored: false,
     participants:
-      id === "C05"
+      id === "C05" || id === "C06"
         ? bros.flatMap((bro, index) => (bro.life === "ALIVE" ? [index] : []))
         : [],
     jumps: Array<number | null>(bros.length).fill(null),
     result: null,
     consequence: null,
   };
+  if (id === "C04")
+    event.spawn = invasionSocketsFor(
+      enemy,
+      difficultyRules[chaos.director!].enemyCap,
+      intensity(tick, movement.tickRate),
+      bros,
+      lava,
+      movement,
+    );
+  if (id === "C06") {
+    event.stillTicks = 0;
+    event.stillCount = 0;
+    chaos.anchors = undefined;
+    chaos.voluntary = bros.map(() => false);
+  }
   chaos.event = event;
+  chaos.lastEvent = id;
   record(chaos, event, "WARNING", tick, rules);
   return true;
 }
@@ -381,15 +454,49 @@ export function advanceChaos(
   tick: number,
   movement: MovementTuning,
   rules: ChaosTuning,
+  enemy?: EnemyStatus,
+  connected?: readonly (boolean | null)[],
 ): BlockId | null {
   const event = chaos.event;
+  const tier = intensity(tick, movement.tickRate);
+  if (event?.id === "C04" && !enemy && event.phase !== "RECOVERY") {
+    cancelEvent(chaos, event, tick, rules);
+    return null;
+  }
+  if (
+    event?.id === "C04" &&
+    event.phase === "WARNING" &&
+    tick >= event.starts
+  ) {
+    const allowed = invasionSocketsFor(
+      enemy,
+      difficultyRules[chaos.director!].enemyCap,
+      tier,
+      bros,
+      lava,
+      movement,
+    );
+    event.spawn = event.spawn?.filter((socket) =>
+      allowed.some(({ x, feet }) => x === socket.x && feet === socket.feet),
+    );
+    if (!event.spawn?.length) {
+      cancelEvent(chaos, event, tick, rules);
+      return null;
+    }
+  }
   let restored: BlockId | null = null;
   if (event?.phase === "WARNING" && tick >= event.starts) {
     event.phase = "ACTIVE";
     event.activeEnds = event.ends;
     record(chaos, event, "ACTIVE", tick, rules);
   }
-  if (event?.phase === "ACTIVE" && event.id !== "C05" && tick >= event.ends) {
+  if (
+    event?.phase === "ACTIVE" &&
+    event.id !== "C05" &&
+    event.id !== "C06" &&
+    (tick >= event.ends ||
+      (event.id === "C04" && enemy?.completedSerial === event.serial))
+  ) {
     recovery(chaos, event, tick, movement, rules);
   }
   if (
@@ -436,9 +543,17 @@ export function advanceChaos(
   ) {
     const follow = chaos.followOn;
     chaos.followOn = false;
-    const choices = (follow ? ["C01" as const] : roomDisasters).filter((id) =>
-      canStart(chaos, id, bros, mode, lava, tick, movement),
+    const candidates: readonly ChaosId[] = follow
+      ? ["C01"]
+      : chaos.director
+        ? [...roomDisasters, "C04", "C05", "C06"]
+        : roomDisasters;
+    const eligible = candidates.filter((id) =>
+      canStart(chaos, id, bros, mode, lava, tick, movement, enemy, connected),
     );
+    const alternatives = eligible.filter((id) => id !== chaos.lastEvent);
+    const choices =
+      chaos.director && alternatives.length ? alternatives : eligible;
     const started =
       choices.length > 0 &&
       announceChaos(
@@ -450,11 +565,24 @@ export function advanceChaos(
         tick,
         movement,
         rules,
+        undefined,
+        enemy,
+        connected,
       );
+    if (started && follow && chaos.event) {
+      const event = chaos.event as ChaosEvent;
+      event.sourceSerial = chaos.failureOrigin;
+      chaos.records.at(-1)!.sourceSerial = chaos.failureOrigin;
+    }
     if (chaos.nextAt !== null)
       chaos.nextAt =
         tick +
-        chaosTicks(started ? rules.interval : rules.retry, movement.tickRate);
+        chaosTicks(
+          started
+            ? rules.interval * (chaos.director ? 1 - 0.12 * tier : 1)
+            : rules.retry,
+          movement.tickRate,
+        );
   }
   return restored;
 }
@@ -473,6 +601,17 @@ export function synchronizedCount(
   }).length;
 }
 
+function cancelEvent(
+  chaos: ChaosState,
+  event: ChaosEvent,
+  tick: number,
+  rules: ChaosTuning,
+) {
+  event.result = "unavailable";
+  record(chaos, event, "CANCELLED", tick, rules);
+  chaos.event = null;
+}
+
 export function resolveChallenge(
   chaos: ChaosState,
   bros: Bro[],
@@ -482,31 +621,104 @@ export function resolveChallenge(
   movement: MovementTuning,
   combat: CombatTuning,
   rules: ChaosTuning,
+  intents?: readonly { move: number; jump: boolean }[],
+  connected?: readonly (boolean | null)[],
 ) {
   const event = chaos.event;
-  if (!event || event.id !== "C05" || event.phase === "RECOVERY") return;
+  if (
+    !event ||
+    (event.id !== "C05" && event.id !== "C06") ||
+    event.phase === "RECOVERY"
+  )
+    return;
+  if (event.participants.some((id) => connected?.[id] === null)) {
+    cancelEvent(chaos, event, tick, rules);
+    return;
+  }
   const dead = event.participants.some((id) => bros[id].life === "GHOST");
   if (!dead && event.phase !== "ACTIVE") return;
-  if (!dead && tick < event.ends) {
-    for (const id of event.participants)
-      if (accepted[id]) event.jumps[id] = tick;
+  const missing = event.participants.some((id) => connected?.[id] === false);
+  if (missing && !dead) {
+    event.jumps.fill(null);
+    event.stillTicks = 0;
+    event.stillCount = 0;
+    chaos.anchors = undefined;
+    if (tick >= event.ends) cancelEvent(chaos, event, tick, rules);
+    return;
   }
-  const synchronized = synchronizedCount(event, tick, movement.tickRate, rules);
-  if (!dead && synchronized === event.participants.length)
-    event.result = "defused";
-  else if (dead || tick >= event.ends) {
-    event.result = dead ? "participant lost" : "expired";
-    const chosen = failureOptions[draw(chaos, failureOptions.length)];
-    const living = event.participants.filter((id) => bros[id].life === "ALIVE");
-    const missed = living.filter(
+  let success = false;
+  let missed: number[] = [];
+  if (event.id === "C05") {
+    if (!dead && tick < event.ends)
+      for (const id of event.participants) {
+        if (accepted[id]) event.jumps[id] = tick;
+      }
+    success =
+      synchronizedCount(event, tick, movement.tickRate, rules) ===
+      event.participants.length;
+    missed = event.participants.filter(
       (id) =>
         event.jumps[id] === null ||
         tick - event.jumps[id]! >
           chaosTicks(rules.synchronization, movement.tickRate),
     );
+  } else {
+    chaos.anchors ??= bros.map(({ x, feet }) => ({ x, feet }));
+    const moving = event.participants.filter(
+      (id) => !!(intents?.[id]?.move || intents?.[id]?.jump),
+    );
+    for (const id of moving) chaos.voluntary![id] = true;
+    const still = event.participants.filter((id) => {
+      const bro = bros[id];
+      const anchor = chaos.anchors![id];
+      return (
+        !moving.includes(id) &&
+        bro.grounded &&
+        Math.abs(bro.knockX) < 1 &&
+        Math.hypot(bro.x - anchor.x, bro.feet - anchor.feet) <=
+          rules.stillTolerance
+      );
+    });
+    const lateExternalReset =
+      !dead &&
+      tick < event.ends &&
+      tick + chaosTicks(rules.stillSeconds, movement.tickRate) > event.ends &&
+      event.participants.some(
+        (id) =>
+          !moving.includes(id) &&
+          !still.includes(id) &&
+          (Math.abs(bros[id].knockX) >= 1 || !chaos.voluntary?.[id]),
+      );
+    if (lateExternalReset) {
+      cancelEvent(chaos, event, tick, rules);
+      return;
+    }
+    event.stillCount = still.length;
+    if (still.length === event.participants.length)
+      event.stillTicks = (event.stillTicks ?? 0) + 1;
+    else {
+      event.stillTicks = 0;
+      chaos.anchors = undefined;
+    }
+    success =
+      event.stillTicks! >= chaosTicks(rules.stillSeconds, movement.tickRate);
+    missed = event.participants.filter((id) => chaos.voluntary?.[id]);
+    if (!dead && !success && tick >= event.ends && !missed.length) {
+      cancelEvent(chaos, event, tick, rules);
+      return;
+    }
+  }
+  if (!dead && success)
+    event.result = event.id === "C05" ? "defused" : "held still";
+  else if (dead || tick >= event.ends) {
+    event.result = dead ? "participant lost" : "expired";
+    const chosen = failureOptions[draw(chaos, failureOptions.length)];
+    const living = event.participants.filter((id) => bros[id].life === "ALIVE");
+    missed = missed.filter((id) => bros[id].life === "ALIVE");
     const eligibleFollow = !chaos.abandoned && !chaos.followOn;
     if (chosen === "Lights Out warning" && eligibleFollow) {
       chaos.followOn = true;
+      chaos.failureOrigin = event.serial;
       event.consequence = chosen;
     } else if (chosen !== "Squad bump" && missed.length) {
       const fighter = bros[missed[0]].fighter;

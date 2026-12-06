@@ -441,6 +441,23 @@ class LocalRoom extends Phaser.Scene {
       return;
     }
     const event = this.state.chaos.event;
+    if (event?.id === "C06") {
+      const x = room.width / 2;
+      const y = 287;
+      const color =
+        event.result === "held still"
+          ? 0x8cda9b
+          : event.result
+            ? 0xf37b52
+            : 0xb6d4ff;
+      art.fillStyle(color).fillRoundedRect(x - 25, y - 20, 50, 40, 8);
+      art.lineStyle(3, ink).strokeRoundedRect(x - 25, y - 20, 50, 40, 8);
+      art
+        .fillStyle(ink)
+        .fillRect(x - 9, y - 10, 6, 20)
+        .fillRect(x + 3, y - 10, 6, 20);
+      return;
+    }
     if (event?.id !== "C05") return;
     const x = room.width / 2;
     const y = 287;

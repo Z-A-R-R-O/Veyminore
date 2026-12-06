@@ -356,6 +356,7 @@ test("failure picks bounded seeded outcomes, and an incompatible follow-on falls
       const next = advance(failed, 250);
       expect(next.chaos.event).toMatchObject({ id: "C01", phase: "WARNING" });
       expect(next.chaos.followOn).toBe(false);
+      expect(next.chaos.event?.sourceSerial).toBe(failed.chaos.event?.serial);
     }
   }
   const incompatible = toActive("jump-failure");

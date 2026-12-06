@@ -24,6 +24,7 @@ export type Hud = {
     region: string | null;
     message: string;
     progress: string | null;
+    stillness: number | null;
     consequence: string | null;
   } | null;
   ownPower: { id: PowerId; seconds: number; urgent: boolean } | null;
@@ -55,6 +56,7 @@ export function readHud(state: Sandbox, selected: number): Hud {
   const { own, nextAt, deferred } = projectPower(state, selected);
   const secondsUntil = (at: number) =>
     Math.max(0, Math.ceil((at - tick) / sandboxTuning.tickRate));
+  const last = state.chaos.records.at(-1);
   const event = state.chaos.event;
   const disaster =
     event && state.phase === "playing"
@@ -69,31 +71,58 @@ export function readHud(state: Sandbox, selected: number): Hud {
           message:
             event.phase === "WARNING"
               ? chaosCatalog[event.id].warning
-              : event.id === "C05"
+              : event.id === "C06"
                 ? event.phase === "ACTIVE"
-                  ? "GO! Jump within half a second of each other."
-                  : event.result === "defused"
-                    ? "Bomb defused!"
+                  ? "GO! Stay still together."
+                  : event.result === "held still"
+                    ? "Perfectly still!"
                     : "ABSOLUTE CHAOS!"
-                : event.phase === "ACTIVE"
-                  ? event.id === "C01"
-                    ? "Eyes only."
-                    : event.id === "C02"
-                      ? "Mind the gap."
-                      : "Stay off the lava."
-                  : event.result === "left open"
-                    ? "Gap stays open this round."
-                    : event.id === "C02" && !event.restored
-                      ? "Waiting for a clear floor."
-                      : "All clear.",
-          progress:
-            event.id === "C05" &&
-            (event.phase !== "RECOVERY" || event.result === "defused")
-              ? `${event.result === "defused" ? event.participants.length : synchronizedCount(event, tick, sandboxTuning.tickRate, chaosTuning)}/${event.participants.length}`
+                : event.id === "C05"
+                  ? event.phase === "ACTIVE"
+                    ? "GO! Jump within half a second of each other."
+                    : event.result === "defused"
+                      ? "Bomb defused!"
+                      : "ABSOLUTE CHAOS!"
+                  : event.phase === "ACTIVE"
+                    ? event.id === "C01"
+                      ? "Eyes only."
+                      : event.id === "C02"
+                        ? "Mind the gap."
+                        : "Stay off the lava."
+                    : event.result === "left open"
+                      ? "Gap stays open this round."
+                      : event.id === "C02" && !event.restored
+                        ? "Waiting for a clear floor."
+                        : "All clear.",
+          stillness:
+            event.id === "C06"
+              ? Math.min(3, (event.stillTicks ?? 0) / sandboxTuning.tickRate)
               : null,
+          progress:
+            event.id === "C06"
+              ? `${event.stillCount ?? 0}/${event.participants.length}`
+              : event.id === "C05" &&
+                  (event.phase !== "RECOVERY" || event.result === "defused")
+                ? `${event.result === "defused" ? event.participants.length : synchronizedCount(event, tick, sandboxTuning.tickRate, chaosTuning)}/${event.participants.length}`
+                : null,
           consequence: event.consequence,
         }
-      : null;
+      : state.phase === "playing" &&
+          last?.phase === "CANCELLED" &&
+          (last.id === "C05" || last.id === "C06") &&
+          tick - last.tick < 240
+        ? {
+            id: last.id,
+            name: chaosCatalog[last.id].name,
+            phase: "RECOVERY",
+            seconds: secondsUntil(last.tick + 240),
+            region: null,
+            message: "Challenge cancelled",
+            progress: null,
+            stillness: null,
+            consequence: null,
+          }
+        : null;
   return {
     owner: selected,
     disaster,

@@ -1,3 +1,4 @@
+import type { Difficulty, difficultyRules } from "../domain/difficulty";
 import type { Bro, Elimination, Lava, Move, Sandbox } from "../domain/movement";
 import type { Fighter, Hit } from "../domain/combat";
 import type { ChaosState, EventRecord } from "../domain/chaos";
@@ -78,6 +79,9 @@ export type Snapshot = {
   phase: Sandbox["phase"];
   chaos: Pick<ChaosState, "event" | "abandoned"> & {
     transitions: EventRecord[];
+    configuration?: {
+      difficulty: Difficulty;
+    } & (typeof difficultyRules)[Difficulty];
   };
   terrain: {
     revision: number;
