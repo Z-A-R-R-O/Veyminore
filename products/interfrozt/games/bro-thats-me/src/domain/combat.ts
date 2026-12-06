@@ -43,11 +43,15 @@ export type Fighter = {
   useLockedUntil: number;
   movementLockedUntil: number;
   immuneUntil: number;
+  frozenUntil: number;
+  freezeImmuneUntil: number;
+  shieldUntil: number;
   swing: Swing | null;
 };
 export type Hit = {
   attacker: number;
   victim: number;
+  blocked?: true;
   direction: -1 | 1;
   x: number;
   y: number;
@@ -63,6 +67,9 @@ export function createFighter(team: Team, energy: number): Fighter {
     useLockedUntil: 0,
     movementLockedUntil: 0,
     immuneUntil: 0,
+    frozenUntil: 0,
+    freezeImmuneUntil: 0,
+    shieldUntil: 0,
     swing: null,
   };
 }
@@ -86,6 +93,7 @@ export function updatePunches(
         Math.max(
           fighter.cooldownUntil,
           fighter.useLockedUntil,
+          fighter.frozenUntil,
           fighter.exhaustedUntil,
         ) &&
       !fighter.swing &&
@@ -180,6 +188,11 @@ export function resolvePunches(
   for (const hit of hits) {
     const source = bros[hit.attacker].fighter;
     const target = bros[hit.victim].fighter;
+    if (tick < target.shieldUntil) {
+      target.shieldUntil = 0;
+      hit.blocked = true;
+      continue;
+    }
     const friendly = source.team === target.team;
     const immune = friendly && protectedAtStart[hit.victim];
     const factor = immune ? rules.recoveringImpulseScale : 1;

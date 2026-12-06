@@ -21,7 +21,12 @@ import type { PowerEvent } from "../domain/powers";
 const ink = 0x29233e;
 const impactFeedback = { durationMs: 210, shakeMs: 75, shakeIntensity: 0.0018 };
 type PowerFlash = { event: PowerEvent; age: number; empty: boolean };
-type Burst = { x: number; y: number; age: number; kind: "hit" | "ghost" };
+type Burst = {
+  x: number;
+  y: number;
+  age: number;
+  kind: "hit" | "ghost" | "block";
+};
 
 function drawBro(
   graphics: Phaser.GameObjects.Graphics,
@@ -303,8 +308,8 @@ class LocalRoom extends Phaser.Scene {
       }
       for (const { x, y } of this.state.powers.slips)
         this.bursts.push({ x, y, age: 0, kind: "hit" });
-      for (const { x, y } of this.state.hits)
-        this.bursts.push({ x, y, age: 0, kind: "hit" });
+      for (const { x, y, blocked } of this.state.hits)
+        this.bursts.push({ x, y, age: 0, kind: blocked ? "block" : "hit" });
       for (const { x, feet } of this.state.eliminations) {
         this.bursts.push({
           x,
@@ -499,7 +504,7 @@ class LocalRoom extends Phaser.Scene {
       const travel = this.reducedMotion.matches ? 7 : 8 + 41 * progress;
       this.effects.lineStyle(
         ghost ? 2 : 4,
-        ghost ? 0xf6fff7 : 0xfff3ce,
+        kind === "block" ? 0xffbe32 : ghost ? 0xf6fff7 : 0xfff3ce,
         opacity,
       );
       this.effects.strokeCircle(x, y, travel / 1.6);
@@ -516,6 +521,17 @@ class LocalRoom extends Phaser.Scene {
 
   private paintPowers() {
     const art = this.powerArt.clear();
+    for (const bro of this.state.bros) {
+      if (bro.life !== "ALIVE") continue;
+      if (this.state.tick < bro.fighter.frozenUntil)
+        art
+          .fillStyle(0x8ae6ff, 0.45)
+          .fillRoundedRect(bro.x - 23, bro.feet - 52, 46, 50, 9);
+      if (this.state.tick < bro.fighter.shieldUntil)
+        art
+          .lineStyle(3, 0xffcf56, 0.9)
+          .strokeEllipse(bro.x, bro.feet - 27, 65, 69);
+    }
     for (const { x, y } of this.state.powers.peels) {
       // A short stem and curling flaps read as a peel at game scale.
       for (const [color, width] of [
@@ -587,6 +603,27 @@ class LocalRoom extends Phaser.Scene {
         art
           .lineStyle(3, 0xfdeccf, fade)
           .lineBetween(x, y + 25, tail, bro.feet - 15);
+      } else if (id === "P05") {
+        const owner = this.state.bros[event.owner];
+        art
+          .lineStyle(5, 0xa751dc, fade)
+          .lineBetween(x, y, owner.x, owner.feet - 22);
+        art
+          .strokeCircle(x, y, 22 * grow)
+          .strokeCircle(owner.x, owner.feet - 22, 22 * grow);
+      } else if (id === "P06" || id === "P07") {
+        art
+          .lineStyle(4, id === "P06" ? 0x73dbfa : 0xffcf56, fade)
+          .strokeCircle(x, y, (id === "P06" ? 45 : 29) * grow);
+      } else if (id === "P08") {
+        for (const target of targets.length ? targets : [event.owner]) {
+          const bro = this.state.bros[target];
+          const top = bro.feet - 54;
+          art
+            .lineStyle(4, 0x27ab91, fade)
+            .lineBetween(bro.x - 13, top + 12, bro.x, top)
+            .lineBetween(bro.x, top, bro.x + 13, top + 12);
+        }
       } else {
         art.lineStyle(3, 0xe8a723, fade).strokeCircle(x, y, 19 * grow);
         art
@@ -604,6 +641,7 @@ class LocalRoom extends Phaser.Scene {
         id: recent.event.id,
         empty: recent.empty,
         forced: recent.event.mode === "forced",
+        fallback: recent.event.fallback,
       };
     const key = JSON.stringify(hud);
     if (key !== this.hudKey) {

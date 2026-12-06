@@ -37,7 +37,9 @@ test("assigns four private powers and shows only the current character's slot", 
     await page.getByRole("button", { name: `Control ${character}` }).click();
     await expect(card).toHaveCount(1);
     const buttonLabel = await page
-      .getByRole("button", { name: /^USE (Mega|Group|Rocket|Banana)/ })
+      .getByRole("button", {
+        name: /^USE (Mega|Group|Rocket|Banana|Wrong|Chill|Not Today|Everybody)/,
+      })
       .getAttribute("aria-label");
     expect(buttonLabel).toBeTruthy();
     names.add(buttonLabel!);
@@ -131,4 +133,40 @@ test("Banana appears in flight and reset restores a fresh slot", async ({
     page.getByRole("button", { name: "USE Banana Bro" }),
   ).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+for (const [drill, name] of [
+  ["swap", "Wrong Place"],
+  ["freeze", "Chill Bro"],
+  ["shield", "Not Today"],
+  ["power-jump", "Everybody Jump!"],
+] as const) {
+  test(`expanded power activates in the ${drill} drill`, async ({
+    page,
+  }, info) => {
+    test.skip(
+      !dev || info.project.name !== "desktop",
+      "Desktop developer fixture",
+    );
+    await openDrill(page, drill);
+    await expect(page.getByLabel("Your power")).toContainText(name);
+    await page.keyboard.press("j");
+    await expect(page.getByRole("status")).toHaveText(name);
+    await expect(page.getByRole("button", { name: "USE Punch" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${drill}.png`) });
+  });
+}
+
+test("invalid swap stays equipped until the forced fallback", async ({
+  page,
+}, info) => {
+  test.skip(
+    !dev || info.project.name !== "desktop",
+    "Desktop developer fixture",
+  );
+  await openDrill(page, "swap-fallback");
+  await page.keyboard.press("j");
+  await expect(page.getByLabel("Your power")).toContainText("Wrong Place");
+  await expect(page.getByRole("status")).toContainText(/AUTO.*Wrong Place/i);
+  await page.screenshot({ path: info.outputPath("swap-fallback.png") });
 });

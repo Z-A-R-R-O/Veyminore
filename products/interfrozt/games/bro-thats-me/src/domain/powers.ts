@@ -7,7 +7,7 @@ import {
 } from "./power-catalog";
 import { applyImpulse, type CombatTuning } from "./combat";
 import { room } from "./room";
-import type { Surface } from "./terrain";
+import { overlaps, type Surface } from "./terrain";
 
 export const powerTuning = {
   intervalSeconds: 20,
@@ -20,6 +20,11 @@ export const powerTuning = {
   hugHorizontal: 230,
   hugVertical: 125,
   fallbackHop: 125,
+  freezeRadius: 112,
+  freezeSeconds: 0.75,
+  freezeImmunitySeconds: 1.5,
+  shieldSeconds: 5,
+  globalJumpSpeed: 280,
   rocketHorizontal: 380,
   rocketVertical: 95,
   peelThrowSpeed: 290,
@@ -155,6 +160,90 @@ export function issuePower(
   return true;
 }
 
+type PowerArena = {
+  surfaces: readonly Surface[];
+  lava: readonly Lava[];
+  movement: MovementTuning;
+};
+
+function swapCandidates(
+  bros: readonly Bro[],
+  owner: number,
+  arena: PowerArena,
+) {
+  const {
+    movement: { width, height },
+    surfaces,
+    lava,
+  } = arena;
+  function safe(destination: Bro, a: number, b: number) {
+    const left = destination.x - width / 2;
+    const right = destination.x + width / 2;
+    const bottom = destination.feet;
+    const top = bottom - height;
+    const crosses = ({ x, width }: { x: number; width: number }) =>
+      overlaps(left, right, x, x + width);
+    return (
+      left >= 0 &&
+      right <= room.width &&
+      top >= 0 &&
+      bottom < room.height &&
+      surfaces.some(
+        (surface) => Math.abs(surface.y - bottom) < 1e-7 && crosses(surface),
+      ) &&
+      !surfaces.some(
+        (surface) =>
+          crosses(surface) &&
+          overlaps(top, bottom, surface.y, surface.y + surface.height),
+      ) &&
+      !lava.some(
+        (tile) => crosses(tile) && bottom >= tile.y - 1e-7 && top < tile.y + 8,
+      ) &&
+      !bros.some(
+        (bro, id) =>
+          id !== a &&
+          id !== b &&
+          bro.life === "ALIVE" &&
+          Math.abs(bro.x - destination.x) < width - 1e-7 &&
+          overlaps(top, bottom, bro.feet - height, bro.feet),
+      )
+    );
+  }
+  return bros.flatMap((bro, id) =>
+    id !== owner &&
+    bro.life === "ALIVE" &&
+    safe(bro, owner, id) &&
+    safe(bros[owner], owner, id)
+      ? [id]
+      : [],
+  );
+}
+
+function exchange(bros: Bro[], owner: number, target: number) {
+  const a = bros[owner];
+  const b = bros[target];
+  [a.x, b.x] = [b.x, a.x];
+  [a.feet, b.feet] = [b.feet, a.feet];
+  for (const [id, bro] of bros.entries()) {
+    if (
+      id === owner ||
+      id === target ||
+      bro.support === owner ||
+      bro.support === target
+    ) {
+      bro.grounded = id === owner || id === target;
+      bro.support = null;
+      bro.coyote = bro.buffer = 0;
+      if (bro.grounded) bro.vx = bro.vy = bro.knockX = 0;
+    }
+  }
+}
+
+function drawPower(powers: PowerState, count: number) {
+  powers.rng = (Math.imul(powers.rng, 1664525) + 1013904223) >>> 0;
+  return Math.floor((powers.rng / 4294967296) * count);
+}
+
 function livingFriends(bros: readonly Bro[], owner: number) {
   return bros.flatMap((bro, id) =>
     id !== owner &&
@@ -170,11 +259,14 @@ export function eligiblePower(
   bros: readonly Bro[],
   owner: number,
   mode: Sandbox["mode"],
+  arena?: PowerArena,
 ) {
   return (
     bros[owner]?.life === "ALIVE" &&
     (powerCatalog[id].eligibility === "living" ||
-      (mode === "cooperative" && livingFriends(bros, owner).length > 0))
+      (powerCatalog[id].eligibility === "safe-swap"
+        ? !!arena && swapCandidates(bros, owner, arena).length > 0
+        : mode === "cooperative" && livingFriends(bros, owner).length > 0))
   );
 }
 
@@ -186,18 +278,18 @@ export function distributePowers(
   rate: number,
   rules: PowerTuning,
   catalog: readonly PowerId[] = powerIds,
+  arena?: PowerArena,
 ) {
   if (powers.nextAt === null || tick < powers.nextAt) return;
   if (powers.slots.some(Boolean)) return;
   const owners = bros.flatMap((bro, id) => (bro.life === "ALIVE" ? [id] : []));
   const shuffled = [...new Set(catalog)];
   for (let i = shuffled.length - 1; i > 0; i--) {
-    powers.rng = (Math.imul(powers.rng, 1664525) + 1013904223) >>> 0;
-    const j = Math.floor((powers.rng / 4294967296) * (i + 1));
+    const j = drawPower(powers, i + 1);
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
   const eligible = bros.map((_, id) =>
-    shuffled.filter((power) => eligiblePower(power, bros, id, mode)),
+    shuffled.filter((power) => eligiblePower(power, bros, id, mode, arena)),
   );
   const assigned = new Map<PowerId, number>();
   // Find an injective matching. Try without repeats before permitting them.
@@ -266,6 +358,7 @@ export function activatePowers(
   tick: number,
   movement: MovementTuning,
   rules: PowerTuning,
+  arena: PowerArena,
 ) {
   for (const [owner, bro] of bros.entries()) {
     const slot = powers.slots[owner];
@@ -282,6 +375,7 @@ export function activatePowers(
       intent?.use &&
       intent.powerNonce === slot.nonce &&
       fighter.energy > 1e-8 &&
+      tick >= fighter.frozenUntil &&
       tick >=
         Math.max(
           fighter.useLockedUntil,
@@ -289,17 +383,38 @@ export function activatePowers(
           fighter.exhaustedUntil,
         ) &&
       (!fighter.swing || tick >= fighter.swing.endsAt);
-    const { policy } = powerCatalog[slot.id];
-    const candidates =
-      policy === "GLOBAL"
-        ? livingFriends(bros, owner)
-        : policy === "SELF"
-          ? [owner]
-          : [];
-    const manual = canUse ? resolvePolicy(policy, false, candidates) : null;
+    const { policy, effect } = powerCatalog[slot.id];
+    if (!canUse && tick < slot.expires) continue;
+    let candidates: number[] = [];
+    if (effect === "swap") candidates = swapCandidates(bros, owner, arena);
+    else if (effect === "attract-friends")
+      candidates = livingFriends(bros, owner);
+    else if (effect === "grounded-launch") {
+      candidates = bros.flatMap((target, id) =>
+        target.life === "ALIVE" &&
+        target.grounded &&
+        (target.support === null || bros[target.support].grounded)
+          ? [id]
+          : [],
+      );
+    } else if (policy === "SELF") candidates = [owner];
+
+    const selected =
+      policy === "TARGET" && candidates.length
+        ? candidates[drawPower(powers, candidates.length)]
+        : undefined;
+    const manual = canUse
+      ? resolvePolicy(policy, false, candidates, selected)
+      : null;
     const plan =
       manual ??
-      (tick >= slot.expires ? resolvePolicy(policy, true, candidates) : null);
+      (tick >= slot.expires
+        ? resolvePolicy(
+            policy,
+            true,
+            selected === undefined ? candidates : [selected],
+          )
+        : null);
     if (!plan) continue;
 
     const direction = bro.facing;
@@ -315,6 +430,30 @@ export function activatePowers(
       ...plan,
     };
     powers.slots[owner] = null;
+    if (effect === "swap" && plan.targets.length)
+      exchange(bros, owner, plan.targets[0]);
+    if (effect === "shield")
+      fighter.shieldUntil =
+        tick + toTicks(rules.shieldSeconds, movement.tickRate);
+    if (effect === "freeze") {
+      event.targets = bros.flatMap((target, id) => {
+        if (
+          id === owner ||
+          target.life !== "ALIVE" ||
+          tick < target.fighter.freezeImmuneUntil ||
+          Math.hypot(target.x - bro.x, target.feet - bro.feet) >
+            rules.freezeRadius
+        )
+          return [];
+        target.fighter.frozenUntil =
+          tick + toTicks(rules.freezeSeconds, movement.tickRate);
+        target.fighter.freezeImmuneUntil =
+          target.fighter.frozenUntil +
+          toTicks(rules.freezeImmunitySeconds, movement.tickRate);
+        target.vx = target.buffer = target.coyote = 0;
+        return [id];
+      });
+    }
     powers.events.push(event);
     if (powerCatalog[slot.id].effect === "throw-peel" && rules.peelCap > 0) {
       if (powers.peels.length >= rules.peelCap)
@@ -445,11 +584,12 @@ export function applyPowerMotion(
   combat: CombatTuning,
   rules: PowerTuning,
 ) {
-  const impulses = bros.map(() => ({ x: 0, up: 0, down: 0 }));
+  const impulses = bros.map(() => ({ x: 0, up: 0, down: 0, launch: 0 }));
   for (const event of powers.events) {
     const impulse = impulses[event.owner];
     const { effect } = powerCatalog[event.id];
-    if (event.fallback) impulse.up += rules.fallbackHop;
+    if (event.fallback && effect !== "grounded-launch")
+      impulse.up += rules.fallbackHop;
     if (effect === "attract-friends") {
       for (const target of event.targets) {
         const dx = event.x - bros[target].x;
@@ -465,6 +605,11 @@ export function applyPowerMotion(
           (dy / distance) * rules.hugVertical,
         );
       }
+    } else if (effect === "grounded-launch") {
+      for (const target of event.targets) {
+        impulses[target].launch = rules.globalJumpSpeed;
+        bros[target].buffer = bros[target].coyote = 0;
+      }
     } else if (effect === "launch") {
       impulse.x += event.direction * rules.rocketHorizontal;
       impulse.up += rules.rocketVertical;
@@ -476,6 +621,11 @@ export function applyPowerMotion(
     const bro = bros[id];
     if (impulse.x || impulse.up)
       applyImpulse(bro, impulse.x, impulse.up, combat);
+    if (impulse.launch) {
+      bro.vy = Math.min(bro.vy, -impulse.launch);
+      bro.grounded = false;
+      bro.support = null;
+    }
     if (impulse.down) {
       bro.vy += Math.min(
         impulse.down,

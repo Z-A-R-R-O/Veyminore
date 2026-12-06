@@ -14,7 +14,7 @@ BTM-001, BTM-002, BTM-005, BTM-024 and BTM-025 have local verification evidence.
 | BTM-006 | P1 | Private room and playable lobby checkpoint under [ADR 0010](decisions/0010-conditional-private-room-prototype.md). [Verification](verification/2026-12-05-btm-006.md) | 003 |
 | BTM-007 | P1 | C01–C03 private-room checkpoint under [ADR 0011](decisions/0011-conditional-networked-map-disasters.md). [Verification](verification/2026-12-06-btm-007.md) | 025,003,006 |
 | BTM-008 | P1 | Difficulty director and S01/S02 checkpoint under [ADR 0012](decisions/0012-conditional-chaos-director.md). C04 live wave pending BTM-010. [Verification](verification/2026-12-06-btm-008.md) | 007 |
-| BTM-009 | P1 | P01–P08 unique secret batch, nonce, forced fallback, expiration, caps | 024,003 |
+| BTM-009 | P1 | P01–P08 implemented under ADR 0013. [Verification](verification/2026-12-06-btm-009.md) | 024,003 |
 | BTM-010 | P1 | E01/E02 multi-hit enemies, attack telegraphs, spawn limits; E03 stretch | 005,007 |
 | BTM-011 | P1 | One validated block map A01; versioned JSON, event/objective compatibility | 002,007 |
 | BTM-012 | P1 | Binary life, playable ghosts, rare P09/C08 revival, immediate wipe | 005,009,011 |

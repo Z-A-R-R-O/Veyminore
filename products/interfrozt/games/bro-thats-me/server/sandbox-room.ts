@@ -628,7 +628,8 @@ export class SandboxRoom extends Room {
           knockX,
           fighter,
         } = bro;
-        const { swing, movementLockedUntil } = fighter;
+        const { swing, movementLockedUntil, frozenUntil, shieldUntil } =
+          fighter;
         return {
           x,
           feet,
@@ -641,6 +642,8 @@ export class SandboxRoom extends Room {
           knockX,
           connected: !!seat.client,
           movementLockedUntil,
+          frozenUntil,
+          shieldUntil,
           swing: swing
             ? {
                 direction: swing.direction,

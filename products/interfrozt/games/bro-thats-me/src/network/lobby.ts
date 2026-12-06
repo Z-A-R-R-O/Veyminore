@@ -1,6 +1,6 @@
 import { difficulties } from "../domain/difficulty";
 export { difficulties };
-export const roomProtocol = "3";
+export const roomProtocol = "4";
 export const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const codePattern = new RegExp(`^[${codeAlphabet}]{6}$`);
 export const colors = ["Gold", "Green", "Pink", "Blue"] as const;

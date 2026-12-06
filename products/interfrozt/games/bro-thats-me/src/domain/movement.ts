@@ -379,7 +379,7 @@ export function advanceMotion(
     bottom: y + height,
   }));
   const drives = bros.map((bro, id) =>
-    tick < bro.fighter.movementLockedUntil
+    tick < Math.max(bro.fighter.movementLockedUntil, bro.fighter.frozenUntil)
       ? neutralIntent
       : (intents[id] ?? neutralIntent),
   );
@@ -565,7 +565,10 @@ export function stepSandbox(
   }
 
   // A fatal contact on this tick cancels the slot before either kind of activation.
-  activatePowers(powers, bros, intents, tick, tuning, powerRules);
+  activatePowers(powers, bros, intents, tick, tuning, powerRules, {
+    ...arena,
+    movement: tuning,
+  });
   const mega = powers.events.filter(
     ({ id }) => powerCatalog[id].effect === "strike",
   );
@@ -593,7 +596,16 @@ export function stepSandbox(
   }
   stepPeels(powers, bros, arena.lava, tick, tuning, powerRules, arena.surfaces);
   applyPowerMotion(powers, bros, rules, powerRules);
-  distributePowers(powers, bros, tick, state.mode, tuning.tickRate, powerRules);
+  distributePowers(
+    powers,
+    bros,
+    tick,
+    state.mode,
+    tuning.tickRate,
+    powerRules,
+    undefined,
+    { ...arena, movement: tuning },
+  );
   resolveChallenge(
     chaos,
     bros,
@@ -605,6 +617,16 @@ export function stepSandbox(
     chaosRules,
     intents,
     connected,
+    new Set(
+      powers.events.flatMap((event) =>
+        event.id === "P05" || event.id === "P08"
+          ? [
+              ...event.targets,
+              ...(event.id === "P05" || event.fallback ? [event.owner] : []),
+            ]
+          : [],
+      ),
+    ),
   );
   return { ...state, tick, bros, hits, eliminations, phase, powers, chaos };
 }

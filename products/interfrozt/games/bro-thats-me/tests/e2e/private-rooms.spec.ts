@@ -85,3 +85,58 @@ test("independent browsers create, join and ready in a private room", async ({
     await Promise.all([a.close(), b.close()]);
   }
 });
+
+test("four independent versus browsers get four distinct private powers", async ({
+  browser,
+  baseURL,
+}, info) => {
+  test.skip(
+    !process.env.BTM_NETWORK_E2E || info.project.name !== "desktop",
+    "Requires production private rooms",
+  );
+  test.setTimeout(55_000);
+  const contexts = await Promise.all(
+    Array.from({ length: 4 }, () => browser.newContext({ baseURL })),
+  );
+  try {
+    const [host, ...guests] = await Promise.all(
+      contexts.map((context) => context.newPage()),
+    );
+    const pages = [host, ...guests];
+    await Promise.all(pages.map((page) => page.goto("/?rooms")));
+    await host.getByRole("button", { name: "Create Room" }).click();
+    await expect(host.getByLabel("Invite code")).toHaveText(/^[A-Z2-9]{6}$/);
+    const code = (await host.getByLabel("Invite code").innerText()).trim();
+    for (const guest of guests) {
+      await guest.getByLabel("Room code", { exact: true }).fill(code);
+      await guest.getByRole("button", { name: "Join Room" }).click();
+      await expect(guest.getByLabel("Invite code")).toHaveText(code);
+    }
+    await host.getByLabel("Mode", { exact: true }).selectOption("sparring");
+    await host.getByLabel("Difficulty", { exact: true }).selectOption("cooked");
+    await Promise.all(
+      pages.map((page) =>
+        page.getByRole("button", { name: "Ready", exact: true }).click(),
+      ),
+    );
+    await Promise.all(
+      pages.map((page) =>
+        expect(page.getByLabel("Your power")).toBeVisible({ timeout: 30_000 }),
+      ),
+    );
+    const buttons = await Promise.all(
+      pages.map((page) =>
+        page.getByRole("button", { name: /^USE / }).getAttribute("aria-label"),
+      ),
+    );
+    expect(new Set(buttons).size).toBe(4);
+    expect(buttons).not.toContain("USE Group Hug");
+    await Promise.all(
+      pages.map((page, id) =>
+        page.screenshot({ path: info.outputPath(`versus-${id + 1}.png`) }),
+      ),
+    );
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

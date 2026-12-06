@@ -1,5 +1,9 @@
 # Changelog
 
+## BTM-009 checkpoint — 2026-12-06
+
+Added Wrong Place, Chill Bro, Not Today and Everybody Jump! with safe swaps, bounded statuses and no synthetic squad jump credit. Four-player versus now has a viable unique batch. [Verification](verification/2026-12-06-btm-009.md)
+
 ## BTM-008 checkpoint — 2026-12-06
 
 Private matches lock difficulty and escalate the existing event schedule. Added shared Everybody Jump and Nobody Move cues, bounded challenge failure and cancellation, and the C04 spawn-request contract. [Verification](verification/2026-12-06-btm-008.md)

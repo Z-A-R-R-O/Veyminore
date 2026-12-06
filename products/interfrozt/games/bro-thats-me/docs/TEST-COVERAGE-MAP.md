@@ -33,7 +33,7 @@ BTM-001 room smoke checks, BTM-002 local movement checks and BTM-005 local comba
 | T27 | Later unit | XP idempotent receipt, draw/abort accounting, cosmetic no advantage |
 | T28 | Later device | Ads only intermission, no-fill/failure, cap, ready block, audio lifecycle |
 | T29 | Release | Signed build, install, policy/privacy/assets, rollback/support |
-| T30 | Catalog | P01–P04 locally verified for unique semantic keys, eligible four-player pool, deterministic replay, capped effects and fallback. Expanded catalog overlap testing, device performance and human review remain pending |
+| T30 | Catalog | P01–P08 verified for unique semantic keys, eligible four-player pools, seeded replay, capped effects and fallback. Exhaustive overlap testing, device performance and human review remain pending |
 
 Initial budgets: 30Hz server with p95 tick below 33ms at chosen capacity; target 60fps on selected midrange Android, record actual p95 frame time/stalls and 15-minute thermal behavior. Measure latency and voice cost before production. Verify assertions and failures, never mark a checklist passed from design alone.
 
@@ -46,3 +46,5 @@ BTM-005 browser coverage includes keyboard Punch, held-input deduplication, thre
 BTM-024 browser evidence includes private local switching, touch activation, forced expiry, smart wasting and reset. See [results](verification/2026-12-05-btm-024.md).
 
 BTM-025 regression and browser evidence is in the [verification record](verification/2026-12-05-btm-025.md).
+
+BTM-009 extends T06–T10, T12–T14, T19, T20 and T30 locally and over private sockets where noted in the [verification record](verification/2026-12-06-btm-009.md). Human readability, native transport loss, integrated device and performance contracts remain open.

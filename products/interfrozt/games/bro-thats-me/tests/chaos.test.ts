@@ -23,7 +23,7 @@ import {
   type Intent,
   type Sandbox,
 } from "../src/domain/movement";
-import { powerTuning } from "../src/domain/powers";
+import { issuePower, powerTuning } from "../src/domain/powers";
 import { room } from "../src/domain/room";
 import { mutableBlocks } from "../src/domain/terrain";
 
@@ -204,7 +204,16 @@ test("Lights Out blocks other events while movement and a personal power match n
         chaosTuning,
       ),
     ).toBe(false);
-    expect(compatibility[event].powers).toEqual(["P01", "P02", "P03", "P04"]);
+    expect(compatibility[event].powers).toEqual([
+      "P01",
+      "P02",
+      "P03",
+      "P04",
+      "P05",
+      "P06",
+      "P07",
+      "P08",
+    ]);
   }
   const inputs: Intent[] = [
     {
@@ -477,4 +486,119 @@ test("blackout does not defer a compulsory power on a locked or exhausted owner"
     { id: "P04", mode: "forced", nonce: slot.nonce },
   ]);
   expect(forced.powers.slots[0]).toBeNull();
+});
+
+test("P08 visibly launches S01 participants without contributing a manual jump", () => {
+  let state = toActive("jump-success");
+  issuePower(state.powers, 0, "P08", state.tick, 1);
+  state = stepSandbox(state, []);
+  expect(state.powers.events[0].targets).toHaveLength(4);
+  expect(
+    synchronizedCount(
+      state.chaos.event!,
+      state.tick,
+      movement.tickRate,
+      chaosTuning,
+    ),
+  ).toBe(0);
+  expect(state.chaos.event?.result).toBeNull();
+});
+
+test("P08 resets S02 stillness and cancels without blame when no retry fits", () => {
+  let state = startDrill("jump-success");
+  state.chaos = createChaos(7, 4, null);
+  expect(
+    announceChaos(
+      state.chaos,
+      "C06",
+      state.bros,
+      state.mode,
+      state.lava,
+      0,
+      movement,
+      chaosTuning,
+    ),
+  ).toBe(true);
+  state = advance(state, state.chaos.event!.starts + 150);
+  const oldProgress = state.chaos.event?.stillTicks;
+  issuePower(state.powers, 0, "P08", state.tick, 1);
+  state = stepSandbox(state, []);
+  expect(oldProgress).toBeGreaterThan(0);
+  expect(state.chaos.event?.stillTicks).toBe(0);
+  while (!state.bros.every((bro) => bro.grounded))
+    state = stepSandbox(state, []);
+  state.tick = state.chaos.event!.ends - 3;
+  issuePower(state.powers, 0, "P08", state.tick, 1);
+  state = stepSandbox(state, []);
+  expect(state.chaos.event).toBeNull();
+  expect(state.chaos.records.at(-1)?.phase).toBe("CANCELLED");
+  expect(state.chaos.followOn).toBe(false);
+});
+
+test.each(["floor-gap", "floor-lava", "blackout"] as const)(
+  "Wrong Place uses current authoritative terrain in %s",
+  (drill) => {
+    let state = toActive(drill);
+    const block = state.chaos.event?.block;
+    Object.assign(state.bros[0], { x: 650, feet: 448, grounded: true });
+    Object.assign(state.bros[1], {
+      x: block ? mutableBlocks[block].x + 36 : 340,
+      feet: 448,
+      grounded: true,
+    });
+    state.bros[2].life = state.bros[3].life = "GHOST";
+    state.powers.slots[0] = null;
+    issuePower(state.powers, 0, "P05", state.tick, 2);
+    const nonce = state.powers.slots[0]!.nonce;
+    state = stepSandbox(state, [
+      { ...neutralIntent, use: true, powerNonce: nonce },
+    ]);
+    if (drill === "blackout") {
+      expect(state.bros[0].x).toBe(340);
+      expect(state.powers.events[0].targets).toEqual([1]);
+    } else {
+      expect(state.bros[0].x).toBe(650);
+      expect(state.powers.slots[0]?.nonce).toBe(nonce);
+      state = stepSandbox(state, []);
+      expect(state.powers.events[0]).toMatchObject({
+        fallback: true,
+        mode: "forced",
+      });
+    }
+  },
+);
+
+test("Chill preserves a rider and an existing S01 deadline", () => {
+  let state = toActive("jump-success");
+  const ends = state.chaos.event!.ends;
+  Object.assign(state.bros[0], {
+    x: 650,
+    feet: 448,
+    grounded: true,
+    support: null,
+  });
+  Object.assign(state.bros[1], {
+    x: 650,
+    feet: 448 - movement.height,
+    grounded: true,
+    support: 0,
+  });
+  Object.assign(state.bros[2], { x: 720, feet: 448, grounded: true });
+  issuePower(state.powers, 2, "P06", state.tick, 1);
+  state = stepSandbox(state, []);
+  expect(state.bros[1].support).toBe(0);
+  const previous = state.bros[1].feet;
+  state = stepSandbox(state, [neutralIntent, jump]);
+  expect(state.bros[1].feet).toBe(previous);
+  expect(state.chaos.event?.ends).toBe(ends);
+  expect(state.chaos.event?.jumps[1]).toBeNull();
+});
+
+test("shield wears off in blackout without affecting the event clock", () => {
+  const state = toActive("blackout");
+  state.bros[0].fighter.shieldUntil = state.tick + 1;
+  const later = stepSandbox(state, []);
+  expect(later.bros[0].fighter.shieldUntil).toBeLessThanOrEqual(later.tick);
+  expect(isBlackout(later.chaos)).toBe(true);
+  expect(later.chaos.event?.ends).toBe(state.chaos.event?.ends);
 });

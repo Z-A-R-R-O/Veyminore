@@ -50,9 +50,18 @@ export function frameState(world: Snapshot, owner: Owner | null) {
       bro.life = "GHOST";
       continue;
     }
-    const { connected: _, movementLockedUntil, swing, ...motion } = data;
+    const {
+      connected: _,
+      movementLockedUntil,
+      frozenUntil,
+      shieldUntil,
+      swing,
+      ...motion
+    } = data;
     Object.assign(bro, motion);
     bro.fighter.movementLockedUntil = movementLockedUntil;
+    bro.fighter.frozenUntil = frozenUntil;
+    bro.fighter.shieldUntil = shieldUntil;
     bro.fighter.swing = swing ? { ...swing, hitIds: [] } : null;
     if (owner?.id === id) {
       bro.coyote = owner.coyote;

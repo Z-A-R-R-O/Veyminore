@@ -29,6 +29,11 @@ export const drills = [
   ["power-tiebreak", "Power drill: USE on expiry tick"],
   ["power-wipe", "Power drill: wipe before expiry"],
   ["power-reset", "Power drill: reset active peel"],
+  ["swap", "Power drill: safe swap"],
+  ["swap-fallback", "Power drill: invalid swap and expiry"],
+  ["freeze", "Power drill: freeze a nearby Bro"],
+  ["shield", "Power drill: block Mega Punch"],
+  ["power-jump", "Power drill: forced jump"],
   ["blackout", "Disaster: Lights Out"],
   ["floor-gap", "Disaster: Floor Betrayal and restore"],
   ["floor-lava", "Disaster: Floor Lottery"],
@@ -97,6 +102,23 @@ function configurePowerDrill(state: Sandbox, drill: Drill) {
       toTicks(seconds, sandboxTuning.tickRate),
     );
   switch (drill) {
+    case "swap":
+      grant("P05");
+      break;
+    case "swap-fallback":
+      for (const bro of state.bros.slice(1)) bro.life = "GHOST";
+      grant("P05", 3);
+      break;
+    case "freeze":
+    case "shield":
+      Object.assign(gold, { x: 325, feet: 448 });
+      Object.assign(green, { x: 397, feet: 448, facing: -1 });
+      grant(drill === "freeze" ? "P06" : "P07");
+      if (drill === "shield") grant("P01", 4, 1);
+      break;
+    case "power-jump":
+      grant("P08");
+      break;
     case "power-batch":
       state.powers.nextAt = 1;
       break;

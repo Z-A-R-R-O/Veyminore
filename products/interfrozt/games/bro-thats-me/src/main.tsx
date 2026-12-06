@@ -408,6 +408,12 @@ function App() {
           {hud.recent.forced ? "AUTO · " : ""}
           {powerCatalog[hud.recent.id].name}
           {hud.recent.empty ? " · Empty swing" : ""}
+          {hud.recent.fallback && hud.recent.id === "P05"
+            ? " · No safe swap, short hop"
+            : ""}
+          {hud.recent.fallback && hud.recent.id === "P08"
+            ? " · No grounded Bros"
+            : ""}
         </div>
       )}
       {hud.defeated && (

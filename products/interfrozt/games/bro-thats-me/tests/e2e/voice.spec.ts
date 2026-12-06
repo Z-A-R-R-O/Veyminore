@@ -179,16 +179,16 @@ test("unconfigured voice never requests the microphone or interrupts the game", 
     !process.env.BTM_NETWORK_E2E ||
       !!process.env.BTM_VOICE_E2E ||
       info.project.name !== "desktop",
-    "Requires the network sandbox without voice configuration",
+    "Requires the private-room server without voice configuration",
   );
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = () => {
       throw new Error("Microphone may not be requested");
     };
   });
-  await page.goto("/?network");
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(page.getByText(/^You: /)).toBeVisible();
+  await page.goto("/?rooms");
+  await page.getByRole("button", { name: "Create Room" }).click();
+  await expect(page.getByLabel("Invite code")).toHaveText(/^[A-Z2-9]{6}$/);
   await page.getByText("Squad voice · Mic off").click();
   await page.getByRole("button", { name: "Enable microphone" }).click();
   await expect(

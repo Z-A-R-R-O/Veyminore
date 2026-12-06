@@ -3,7 +3,7 @@ import { invasionSocketsFor, type EnemyStatus } from "./invasion";
 import { room } from "./room";
 import { applyImpulse, type CombatTuning } from "./combat";
 import type { Bro, Lava, MovementTuning, Sandbox } from "./movement";
-import type { PowerId } from "./power-catalog";
+import { powerIds, type PowerId } from "./power-catalog";
 import {
   blockIds,
   collisionSurfaces,
@@ -69,12 +69,12 @@ export type Consequence = (typeof failureOptions)[number];
 export const compatibility: Readonly<
   Record<ChaosId, { overlaps: readonly ChaosId[]; powers: readonly PowerId[] }>
 > = {
-  C01: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
-  C02: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
-  C03: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
-  C04: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
-  C06: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
-  C05: { overlaps: [], powers: ["P01", "P02", "P03", "P04"] },
+  C01: { overlaps: [], powers: powerIds },
+  C02: { overlaps: [], powers: powerIds },
+  C03: { overlaps: [], powers: powerIds },
+  C04: { overlaps: [], powers: powerIds },
+  C06: { overlaps: [], powers: powerIds },
+  C05: { overlaps: [], powers: powerIds },
 };
 
 type Phase = "WARNING" | "ACTIVE" | "RECOVERY";
@@ -623,6 +623,7 @@ export function resolveChallenge(
   rules: ChaosTuning,
   intents?: readonly { move: number; jump: boolean }[],
   connected?: readonly (boolean | null)[],
+  external: ReadonlySet<number> = new Set(),
 ) {
   const event = chaos.event;
   if (
@@ -673,6 +674,7 @@ export function resolveChallenge(
       const anchor = chaos.anchors![id];
       return (
         !moving.includes(id) &&
+        !external.has(id) &&
         bro.grounded &&
         Math.abs(bro.knockX) < 1 &&
         Math.hypot(bro.x - anchor.x, bro.feet - anchor.feet) <=
@@ -689,7 +691,12 @@ export function resolveChallenge(
           !still.includes(id) &&
           (Math.abs(bros[id].knockX) >= 1 || !chaos.voluntary?.[id]),
       );
-    if (lateExternalReset) {
+    if (
+      lateExternalReset ||
+      (!dead &&
+        tick + chaosTicks(rules.stillSeconds, movement.tickRate) > event.ends &&
+        event.participants.some((id) => external.has(id)))
+    ) {
       cancelEvent(chaos, event, tick, rules);
       return;
     }

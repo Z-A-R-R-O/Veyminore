@@ -57,6 +57,8 @@ export type PublicBro = Pick<
 > & {
   connected: boolean;
   movementLockedUntil: number;
+  frozenUntil: number;
+  shieldUntil: number;
   swing: Pick<
     NonNullable<Fighter["swing"]>,
     "direction" | "activeAt" | "endsAt"

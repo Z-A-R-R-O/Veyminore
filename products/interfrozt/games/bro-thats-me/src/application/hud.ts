@@ -30,11 +30,17 @@ export type Hud = {
   ownPower: { id: PowerId; seconds: number; urgent: boolean } | null;
   nextPower: number | null;
   deferred: boolean;
-  recent: { id: PowerId; forced: boolean; empty: boolean } | null;
+  recent: {
+    id: PowerId;
+    forced: boolean;
+    empty: boolean;
+    fallback?: boolean;
+  } | null;
   hint:
     | "PUNCH"
     | "WINDING UP"
     | "STUNNED"
+    | "FROZEN"
     | "USE LOCKED"
     | "EXHAUSTED"
     | "GHOST";
@@ -45,6 +51,7 @@ export function readHud(state: Sandbox, selected: number): Hud {
   const { tick } = state;
   let hint: Hud["hint"] = "PUNCH";
   if (life === "GHOST") hint = "GHOST";
+  else if (tick < fighter.frozenUntil) hint = "FROZEN";
   else if (
     tick < fighter.exhaustedUntil ||
     fighter.energy < combatTuning.punchCost

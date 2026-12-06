@@ -78,16 +78,28 @@ test.each([2, 3, 4])(
 );
 
 test("validates four unique semantic keys, mode restrictions and defers an insufficient pool atomically", () => {
-  expect(powerIds).toEqual(["P01", "P02", "P03", "P04"]);
+  expect(powerIds).toEqual([
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P08",
+  ]);
   expect(
     new Set(Object.values(powerCatalog).map(({ semanticKey }) => semanticKey))
       .size,
-  ).toBe(4);
+  ).toBe(8);
   const state = createSandbox(1, { mode: "sparring", lava: [] });
   state.powers.nextAt = 1;
   const deferred = step(state);
-  expect(deferred.powers.slots).toEqual([null, null, null, null]);
-  expect(deferred.powers.deferred).toBe(true);
+  expect(new Set(deferred.powers.slots.map((slot) => slot?.id)).size).toBe(4);
+  expect(deferred.powers.slots.every((slot) => slot && slot.id !== "P02")).toBe(
+    true,
+  );
+  expect(deferred.powers.deferred).toBe(false);
   expect(deferred.powers.nextAt).toBe(2401);
   state.mode = "cooperative";
   distributePowers(
@@ -324,7 +336,7 @@ test("death cancels before expiry, terminal defeat clears every slot and active 
   expect(step(terminal, use(wipe))).toBe(terminal);
 });
 
-test("projects only the selected slot and reproducibly replays all four powers", () => {
+test("projects only the selected slot and reproducibly replays an expanded-catalog batch", () => {
   function replay(seed: number) {
     const initial = createSandbox(seed, { lava: [] });
     initial.powers.nextAt = 1;
@@ -340,6 +352,7 @@ test("projects only the selected slot and reproducibly replays all four powers",
       expect(projection.own).not.toBe(state.powers.slots[i]);
       expect(readHud(state, i).ownPower?.id).toBe(state.powers.slots[i]?.id);
     }
+    const assigned = state.powers.slots.map((slot) => slot?.id);
     const intents = state.powers.slots.map((slot) => ({
       ...neutralIntent,
       use: true,
@@ -347,7 +360,7 @@ test("projects only the selected slot and reproducibly replays all four powers",
     }));
     state = step(state, intents);
     expect(new Set(state.powers.events.map(({ id }) => id))).toEqual(
-      new Set(powerIds),
+      new Set(assigned),
     );
     return advance(state, 120);
   }
@@ -378,4 +391,159 @@ test("a second peel cannot extend a living player's active slip immunity", () =>
   expect(immune.powers.slipImmuneUntil[1]).toBe(
     slipped.powers.slipImmuneUntil[1],
   );
+});
+
+test("Wrong Place swaps positions atomically and preserves an invalid manual slot until fallback", () => {
+  let state = equipped("P05", 3);
+  Object.assign(state.bros[0], { x: 330, feet: 448, grounded: true });
+  Object.assign(state.bros[1], { x: 615, feet: 448, grounded: true });
+  state.bros[2].life = state.bros[3].life = "GHOST";
+  const swapped = step(state, use(state));
+  expect(swapped.bros.slice(0, 2).map(({ x }) => x)).toEqual([615, 330]);
+  expect(swapped.powers.events[0]).toMatchObject({
+    mode: "manual",
+    targets: [1],
+  });
+  state.chaos.abandoned = "west";
+  Object.assign(state.bros[1], { x: 102, feet: 448, grounded: false });
+  const rejected = step(state, use(state));
+  expect(rejected.powers.slots[0]).toEqual(state.powers.slots[0]);
+  state = advance(rejected, 2);
+  expect(state.powers.events[0]).toMatchObject({
+    mode: "forced",
+    fallback: true,
+  });
+  expect(state.bros[0].vy).toBeLessThan(0);
+});
+
+test("Chill stops drives without stopping gravity or extending immunity", () => {
+  let state = equipped("P06");
+  Object.assign(state.bros[0], { x: 330, feet: 448, grounded: true });
+  Object.assign(state.bros[1], { x: 405, feet: 448, grounded: true });
+  state = step(state, use(state));
+  expect(state.powers.events[0].targets).toContain(1);
+  expect(state.bros[1].fighter.frozenUntil).toBe(91);
+  issuePower(state.powers, 0, "P06", state.tick, 1);
+  state = step(state, [neutralIntent, { move: 1, jump: true }]);
+  expect(state.bros[1]).toMatchObject({ x: 405, feet: 448 });
+  expect(state.bros[1].fighter.frozenUntil).toBe(91);
+  state = advance(state, 89);
+  state = step(state, [neutralIntent, { move: 1, jump: true }]);
+  expect(state.bros[1].feet).toBeLessThan(448);
+});
+
+test("Not Today absorbs one Mega Punch and expires before a later attack", () => {
+  let state = equipped("P07");
+  Object.assign(state.bros[0], { x: 330, feet: 448, grounded: true });
+  Object.assign(state.bros[1], {
+    x: 405,
+    feet: 448,
+    grounded: true,
+    facing: -1,
+  });
+  state = step(state, use(state));
+  expect(state.bros[0].fighter.shieldUntil).toBe(601);
+  issuePower(state.powers, 1, "P01", state.tick, 1);
+  state = step(state);
+  expect(state.hits).toContainEqual(
+    expect.objectContaining({ victim: 0, blocked: true }),
+  );
+  expect(state.bros[0].fighter.shieldUntil).toBe(0);
+  expect(state.bros[0].fighter.movementLockedUntil).toBe(0);
+  expect(state.bros[1].fighter.useLockedUntil).toBe(0);
+  issuePower(state.powers, 0, "P07", state.tick, 1);
+  state = advance(state, 601);
+  issuePower(state.powers, 1, "P01", state.tick, 1);
+  state = step(state);
+  expect(state.hits).toContainEqual(expect.objectContaining({ victim: 0 }));
+  expect(
+    state.hits.find(({ victim }) => victim === 0)?.blocked,
+  ).toBeUndefined();
+});
+
+test("global launch affects grounded living Bros and never grants midair double jumps", () => {
+  let state = equipped("P08");
+  Object.assign(state.bros[0], { x: 330, feet: 448, grounded: true });
+  Object.assign(state.bros[1], { x: 615, feet: 448, grounded: true });
+  Object.assign(state.bros[2], { x: 750, feet: 80, grounded: false });
+  state.bros[3].life = "GHOST";
+  state = step(state, use(state));
+  expect(state.powers.events[0].targets).toEqual([0, 1]);
+  expect(state.bros[1].vy).toBe(-280);
+  issuePower(state.powers, 0, "P08", state.tick, 1);
+  state = step(state);
+  expect(state.powers.events[0]).toMatchObject({ fallback: true, targets: [] });
+  expect(state.bros[0].vy).toBeGreaterThan(-280);
+});
+
+test("Wrong Place cannot swap onto lava or a third living collider", () => {
+  const state = equipped("P05");
+  Object.assign(state.bros[0], { x: 330, feet: 448, grounded: true });
+  Object.assign(state.bros[1], { x: 615, feet: 448, grounded: true });
+  state.bros[2].life = state.bros[3].life = "GHOST";
+  state.lava = [{ x: 590, y: 448, width: 50 }];
+  expect(step(state, use(state)).powers.slots[0]).toEqual(
+    state.powers.slots[0],
+  );
+  state.lava = [];
+  state.bros[2].life = "ALIVE";
+  Object.assign(state.bros[2], { x: 625, feet: 448, grounded: true });
+  expect(step(state, use(state)).powers.slots[0]).toEqual(
+    state.powers.slots[0],
+  );
+});
+
+test("simultaneous Chill, Group Hug and Rocket still displace frozen bodies with capped impulses", () => {
+  const state = equipped("P06", 1);
+  for (const [id, x] of [585, 650, 716, 785].entries())
+    Object.assign(state.bros[id], { x, feet: 448, grounded: true });
+  issuePower(state.powers, 1, "P03", 0, 1);
+  issuePower(state.powers, 2, "P02", 0, 1);
+  const result = step(state);
+  expect(result.powers.events.map(({ id }) => id)).toEqual([
+    "P06",
+    "P03",
+    "P02",
+  ]);
+  expect(result.bros[1].fighter.frozenUntil).toBeGreaterThan(result.tick);
+  expect(result.bros[1].vy).toBeLessThan(0);
+  expect(Math.abs(result.bros[1].knockX)).toBeLessThanOrEqual(
+    combatTuning.maxHorizontalImpulse,
+  );
+});
+
+test("seeded short matches replay mixed power batches and retain unique living slots", () => {
+  function replay(seed: number) {
+    let state = createSandbox(seed, {
+      lava: [],
+      mode: seed % 2 ? "sparring" : "cooperative",
+    });
+    let rng = seed;
+    state.powers.nextAt = 1;
+    const rules = { ...powerTuning, intervalSeconds: 0.5, windowSeconds: 0.3 };
+    for (let t = 0; t < 360; t++) {
+      const inputs = state.bros.map((_, id): Intent => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return {
+          move: (((rng >>> 20) % 3) - 1) as Intent["move"],
+          jump: (rng >>> 24) % 7 === 0,
+          use: (rng >>> 26) % 5 === 0,
+          powerNonce: state.powers.slots[id]?.nonce,
+        };
+      });
+      state = step(state, inputs, rules);
+      const slots = state.powers.slots.flatMap((slot) =>
+        slot ? [slot.id] : [],
+      );
+      expect(new Set(slots).size).toBe(slots.length);
+      expect(
+        state.bros.every(
+          (bro, id) => bro.life !== "GHOST" || !state.powers.slots[id],
+        ),
+      ).toBe(true);
+    }
+    return state;
+  }
+  for (const seed of [7, 19, 64, 251])
+    expect(replay(seed)).toEqual(replay(seed));
 });

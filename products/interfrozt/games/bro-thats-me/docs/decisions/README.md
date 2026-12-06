@@ -16,3 +16,5 @@ User-selected product direction is not an implementation pass. Historical ADRs p
 | [0010 Conditional room prototype](0010-conditional-private-room-prototype.md) | Proposed for BTM-006 only |
 | [0011 Conditional map disasters](0011-conditional-networked-map-disasters.md) | Proposed for BTM-007 only |
 | [0012 Conditional chaos director](0012-conditional-chaos-director.md) | Proposed for BTM-008 only |
+
+- [BTM-009 conditional catalog scope](0013-conditional-expanded-powers.md)

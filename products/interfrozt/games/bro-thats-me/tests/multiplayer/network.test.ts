@@ -644,3 +644,44 @@ test("voice is scoped to the current connection and its grant is removed on leav
   await rejoined.close();
   await b.close();
 });
+
+test("expanded slots stay private on a delayed socket and a disconnected owner arms a shield at expiry", async () => {
+  const id = await createRoom({
+    initial() {
+      const state = onFloor();
+      issuePower(state.powers, 0, "P07", 0, 240);
+      issuePower(state.powers, 1, "P05", 0, 900);
+      state.bros[0].fighter.useLockedUntil = 400;
+      return state;
+    },
+  });
+  const route = await relay(port, 100, 30);
+  try {
+    const a = await join(id);
+    const b = await join(id, route.endpoint);
+    const credential = a.session().credential;
+    expect(a.own().slot?.id).toBe("P07");
+    expect(b.own().slot?.id).toBe("P05");
+    expect(Buffer.concat(b.raw).includes(Buffer.from("P07"))).toBe(false);
+    expect(Buffer.concat(a.raw).includes(Buffer.from("P05"))).toBe(false);
+    await a.close();
+    await expect.poll(() => position(b, 0).connected).toBe(false);
+    await expect
+      .poll(
+        () => [...b.effects.values()].filter(({ kind }) => kind === "power"),
+        { timeout: 5000 },
+      )
+      .toMatchObject([
+        { tick: 240, data: { id: "P07", mode: "forced", owner: 0 } },
+      ]);
+    expect(position(b, 0).shieldUntil).toBe(840);
+    const resumed = await join(id, endpoint, credential);
+    expect(resumed.own().slot).toBeNull();
+    expect(position(resumed, 0).shieldUntil).toBe(840);
+    expect(Buffer.concat(resumed.raw).includes(Buffer.from("P05"))).toBe(false);
+    await resumed.close();
+    await b.close();
+  } finally {
+    route.close();
+  }
+}, 12000);
